@@ -35,6 +35,10 @@ object TimeUtil {
 
     // ---- explicit time zone (the cloud serves outlets in their own zone; the device uses its own clock zone above)
     val INDIA: ZoneId = ZoneId.of("Asia/Kolkata")
+    // the cloud formats in each outlet's own time zone, never the server's
+    fun date(ms: Long, zone: ZoneId): String = Instant.ofEpochMilli(ms).atZone(zone).format(dateFmt)
+    fun time(ms: Long, zone: ZoneId): String = Instant.ofEpochMilli(ms).atZone(zone).format(timeFmt)
+    fun dateTime(ms: Long, zone: ZoneId): String = Instant.ofEpochMilli(ms).atZone(zone).format(dateTimeFmt)
     fun zoneOf(id: String?): ZoneId = runCatching { ZoneId.of(id.orEmpty()) }.getOrDefault(INDIA)
     fun localDate(ms: Long, zone: ZoneId): LocalDate = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
     fun financialYear(ms: Long, zone: ZoneId): String = financialYear(localDate(ms, zone))

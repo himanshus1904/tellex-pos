@@ -33,6 +33,7 @@ dependencies {
     implementation(libs.postgres)
     implementation(libs.hikari)
     implementation(libs.logback)
+    implementation(libs.zxing.core)
     testImplementation(libs.junit)
     testImplementation(libs.ktor.server.test.host)
     testImplementation(libs.coroutines.test)

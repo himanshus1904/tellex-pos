@@ -1,4 +1,9 @@
+@file:UseSerializers(com.tellex.cloud.UuidSerializer::class, com.tellex.cloud.InstantMillisSerializer::class)
+
 package com.tellex.cloud.pos
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.UseSerializers
 
 import com.tellex.cloud.Actor
 import com.tellex.cloud.Db
@@ -16,8 +21,8 @@ val ORDER_TYPES = setOf("DINE_IN", "TAKEAWAY", "DELIVERY", "SWIGGY", "ZOMATO", "
 val KITCHEN_STATUSES = setOf("NEW", "PREPARING", "READY", "SERVED")
 
 /** One line the waiter or cashier sends to the kitchen. */
-data class Line(val itemId: UUID, val qty: Int, val note: String = "", val choice: Choice = Choice())
-data class SubmitResult(val orderId: UUID, val kotIds: List<UUID>, val repeated: Boolean)
+@Serializable data class Line(val itemId: UUID, val qty: Int, val note: String = "", val choice: Choice = Choice())
+@Serializable data class SubmitResult(val orderId: UUID, val kotIds: List<UUID>, val repeated: Boolean)
 
 internal data class OrderRow(
     val id: UUID, val outletId: UUID, val orderNo: Long, val type: String, val tableId: UUID?, val status: String, val guests: Int, val note: String,

@@ -45,7 +45,7 @@ import com.tellex.pos.data.repo.ReportTable
 import com.tellex.pos.data.repo.ReportType
 import com.tellex.pos.core.Perm
 import com.tellex.pos.domain.Session
-import com.tellex.pos.print.DocBuilder
+import com.tellex.pos.core.DocBuilder
 import com.tellex.pos.print.PrintManager
 import com.tellex.pos.ui.AppEvents
 import com.tellex.pos.ui.BaseViewModel

@@ -1,4 +1,9 @@
+@file:UseSerializers(com.tellex.cloud.UuidSerializer::class, com.tellex.cloud.InstantMillisSerializer::class)
+
 package com.tellex.cloud.pos
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.UseSerializers
 
 import com.tellex.cloud.Db
 import com.tellex.cloud.Devices
@@ -24,22 +29,22 @@ internal fun moneyAccount(mode: String) = when (mode) {
 }
 
 /** A customer as entered. Name, mobile, address and GSTIN are shared by all outlets; credit is per outlet. */
-data class CustomerIn(
+@Serializable data class CustomerIn(
     val id: UUID? = null, val name: String, val phone: String, val address: String = "", val gstin: String = "",
     val isCredit: Boolean = false, val creditLimit: Long = 0, val consent: Boolean = false, val optOut: Boolean = false,
     val active: Boolean = true,
 )
 
 /** A customer with this outlet's credit and wallet. */
-data class CustomerRow(
+@Serializable data class CustomerRow(
     val id: UUID, val name: String, val phone: String, val address: String, val gstin: String, val active: Boolean,
     val isCredit: Boolean, val creditLimit: Long, val outstanding: Long, val wallet: Long, val consent: Boolean, val optOut: Boolean,
 )
 
-data class ReceiptRes(val id: UUID, val no: Long, val amount: Long, val dueAfter: Long)
-data class TopUpRes(val txnId: UUID, val paid: Long, val bonus: Long, val balance: Long)
-data class LedgerRow(val at: Long, val narration: String, val debit: Long, val credit: Long, val balance: Long)
-data class ImportRes(val added: Int, val errors: List<String>)
+@Serializable data class ReceiptRes(val id: UUID, val no: Long, val amount: Long, val dueAfter: Long)
+@Serializable data class TopUpRes(val txnId: UUID, val paid: Long, val bonus: Long, val balance: Long)
+@Serializable data class LedgerRow(val at: Long, val narration: String, val debit: Long, val credit: Long, val balance: Long)
+@Serializable data class ImportRes(val added: Int, val errors: List<String>)
 
 /**
  * Customers, credit dues, dues receipts, wallet top-ups and the customer ledger (ported from CustomerRepository).

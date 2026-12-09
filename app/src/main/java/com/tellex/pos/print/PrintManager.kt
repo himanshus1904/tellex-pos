@@ -1,5 +1,9 @@
 package com.tellex.pos.print
 
+import com.tellex.pos.core.Block
+import com.tellex.pos.core.DocBuilder
+import com.tellex.pos.core.ReceiptDoc
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory

@@ -1,5 +1,9 @@
 package com.tellex.pos.print
 
+import com.tellex.pos.core.Block
+import com.tellex.pos.core.DocBuilder
+import com.tellex.pos.core.ReceiptDoc
+
 import com.tellex.pos.data.db.addons
 import com.tellex.pos.data.db.fullName
 

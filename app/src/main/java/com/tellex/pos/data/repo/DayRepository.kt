@@ -10,9 +10,9 @@ import com.tellex.pos.data.db.WorkPeriod
 import com.tellex.pos.domain.Accounts
 import com.tellex.pos.domain.AuditLogger
 import com.tellex.pos.core.Perm
-import com.tellex.pos.print.DocBuilder
+import com.tellex.pos.core.DocBuilder
 import com.tellex.pos.print.PrintManager
-import com.tellex.pos.print.ReceiptDoc
+import com.tellex.pos.core.ReceiptDoc
 import kotlinx.coroutines.flow.Flow
 import javax.inject.Inject
 import javax.inject.Singleton

@@ -17,10 +17,12 @@ ENV TELLEX_CLOUD_ONLY=1
 RUN --mount=type=cache,target=/home/gradle/.gradle/caches gradle --no-daemon -q :cloud:installDist
 
 FROM eclipse-temurin:17-jre
-RUN useradd --system --uid 10001 tellex
+# receipts are drawn with Java2D (bundled Noto fonts); headless Java2D needs fontconfig
+RUN apt-get update && apt-get install -y --no-install-recommends fontconfig && rm -rf /var/lib/apt/lists/* \
+ && useradd --system --uid 10001 tellex
 COPY --from=build /src/cloud/build/install/tellex-cloud /opt/tellex
 USER tellex
-ENV PORT=8080 TELLEX_TRUST_PROXY=1 JAVA_OPTS="-XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError"
+ENV PORT=8080 TELLEX_TRUST_PROXY=1 JAVA_OPTS="-XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError -Djava.awt.headless=true"
 EXPOSE 8080
 # HTTP/1.1 with a Host header: Ktor 3.0.x answers 500 to a request without one
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --start-interval=5s --retries=3 \

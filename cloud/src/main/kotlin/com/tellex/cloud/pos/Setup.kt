@@ -1,4 +1,9 @@
+@file:UseSerializers(com.tellex.cloud.UuidSerializer::class, com.tellex.cloud.InstantMillisSerializer::class)
+
 package com.tellex.cloud.pos
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.UseSerializers
 
 import com.tellex.cloud.Db
 import com.tellex.cloud.Devices
@@ -14,62 +19,62 @@ import java.util.UUID
 // ---------------------------------------------------------------- inputs
 
 /** Prices per order type in paise. Only dine-in is required; the others fall back (see PriceSet.forType). */
-data class Prices(val dineIn: Long, val takeaway: Long? = null, val delivery: Long? = null, val swiggy: Long? = null, val zomato: Long? = null)
+@Serializable data class Prices(val dineIn: Long, val takeaway: Long? = null, val delivery: Long? = null, val swiggy: Long? = null, val zomato: Long? = null)
 
 /** An outlet's own prices; null = use the menu's price for that order type. */
-data class PriceOverride(val dineIn: Long? = null, val takeaway: Long? = null, val delivery: Long? = null, val swiggy: Long? = null, val zomato: Long? = null) {
+@Serializable data class PriceOverride(val dineIn: Long? = null, val takeaway: Long? = null, val delivery: Long? = null, val swiggy: Long? = null, val zomato: Long? = null) {
     fun list() = listOf(dineIn, takeaway, delivery, swiggy, zomato)
 }
 
-data class ItemIn(
+@Serializable data class ItemIn(
     val id: UUID? = null, val code: String, val name: String, val nameHi: String = "", val categoryId: UUID, val kitchenId: UUID? = null,
     val isVeg: Boolean = true, val taxBps: Int? = null, val prices: Prices, val trackStock: Boolean = false, val lowStockAlert: Long = 0,
     val sortOrder: Int = 0, val active: Boolean = true,
 )
 
-data class VariantIn(val id: UUID? = null, val itemId: UUID, val name: String, val nameHi: String = "", val prices: Prices, val sortOrder: Int = 0, val active: Boolean = true)
-data class AddonGroupIn(val id: UUID? = null, val name: String, val nameHi: String = "", val minSelect: Int = 0, val maxSelect: Int = 1, val sortOrder: Int = 0, val active: Boolean = true)
-data class AddonIn(val id: UUID? = null, val groupId: UUID, val name: String, val nameHi: String = "", val price: Long = 0, val isVeg: Boolean = true, val sortOrder: Int = 0, val active: Boolean = true)
+@Serializable data class VariantIn(val id: UUID? = null, val itemId: UUID, val name: String, val nameHi: String = "", val prices: Prices, val sortOrder: Int = 0, val active: Boolean = true)
+@Serializable data class AddonGroupIn(val id: UUID? = null, val name: String, val nameHi: String = "", val minSelect: Int = 0, val maxSelect: Int = 1, val sortOrder: Int = 0, val active: Boolean = true)
+@Serializable data class AddonIn(val id: UUID? = null, val groupId: UUID, val name: String, val nameHi: String = "", val price: Long = 0, val isVeg: Boolean = true, val sortOrder: Int = 0, val active: Boolean = true)
 
 /** What one outlet changes on a shared item. */
-data class ItemOverrideIn(val itemId: UUID, val hidden: Boolean = false, val prices: PriceOverride = PriceOverride(), val taxBps: Int? = null, val kitchenId: UUID? = null)
+@Serializable data class ItemOverrideIn(val itemId: UUID, val hidden: Boolean = false, val prices: PriceOverride = PriceOverride(), val taxBps: Int? = null, val kitchenId: UUID? = null)
 
-data class PrinterIn(
+@Serializable data class PrinterIn(
     val id: UUID? = null, val name: String, val connection: String, val address: String, val port: Int = 9100, val paperMm: Int = 80,
     val stationDeviceId: UUID? = null, val isBillPrinter: Boolean = false, val active: Boolean = true,
 )
 
-data class TableIn(val id: UUID? = null, val areaId: UUID, val name: String, val capacity: Int = 4, val sortOrder: Int = 0, val active: Boolean = true)
+@Serializable data class TableIn(val id: UUID? = null, val areaId: UUID, val name: String, val capacity: Int = 4, val sortOrder: Int = 0, val active: Boolean = true)
 
-data class MenuImportRow(val line: Int, val code: String, val name: String, val category: String, val error: String?)
-data class MenuImportRes(val added: Int, val rows: List<MenuImportRow>) {
+@Serializable data class MenuImportRow(val line: Int, val code: String, val name: String, val category: String, val error: String?)
+@Serializable data class MenuImportRes(val added: Int, val rows: List<MenuImportRow>) {
     val errors get() = rows.filter { it.error != null }
 }
 
 // ---------------------------------------------------------------- views
 
-data class KitchenRow(val id: UUID, val name: String, val sortOrder: Int, val active: Boolean, val printerId: UUID?, val printKot: Boolean, val showOnScreen: Boolean)
-data class CategoryRow(val id: UUID, val name: String, val nameHi: String, val kitchenId: UUID?, val sortOrder: Int, val active: Boolean)
-data class ItemRow(
+@Serializable data class KitchenRow(val id: UUID, val name: String, val sortOrder: Int, val active: Boolean, val printerId: UUID?, val printKot: Boolean, val showOnScreen: Boolean)
+@Serializable data class CategoryRow(val id: UUID, val name: String, val nameHi: String, val kitchenId: UUID?, val sortOrder: Int, val active: Boolean)
+@Serializable data class ItemRow(
     val id: UUID, val code: String, val name: String, val nameHi: String, val categoryId: UUID, val kitchenId: UUID?, val isVeg: Boolean,
     val taxBps: Int?, val prices: Prices, val trackStock: Boolean, val lowStockAlert: Long, val sortOrder: Int, val active: Boolean,
     // this outlet
     val available: Boolean, val hidden: Boolean, val priceOverride: PriceOverride, val taxOverride: Int?, val kitchenOverride: UUID?, val stockQty: Long,
     val addonGroupIds: List<UUID>,
 )
-data class VariantRow(val id: UUID, val itemId: UUID, val name: String, val nameHi: String, val prices: Prices, val sortOrder: Int, val active: Boolean,
+@Serializable data class VariantRow(val id: UUID, val itemId: UUID, val name: String, val nameHi: String, val prices: Prices, val sortOrder: Int, val active: Boolean,
                       val available: Boolean, val priceOverride: PriceOverride)
-data class AddonGroupRow(val id: UUID, val name: String, val nameHi: String, val minSelect: Int, val maxSelect: Int, val sortOrder: Int, val active: Boolean)
-data class AddonOptionRow(val id: UUID, val groupId: UUID, val name: String, val nameHi: String, val price: Long, val isVeg: Boolean, val sortOrder: Int, val active: Boolean)
-data class MenuAdmin(
+@Serializable data class AddonGroupRow(val id: UUID, val name: String, val nameHi: String, val minSelect: Int, val maxSelect: Int, val sortOrder: Int, val active: Boolean)
+@Serializable data class AddonOptionRow(val id: UUID, val groupId: UUID, val name: String, val nameHi: String, val price: Long, val isVeg: Boolean, val sortOrder: Int, val active: Boolean)
+@Serializable data class MenuAdmin(
     val kitchens: List<KitchenRow>, val categories: List<CategoryRow>, val items: List<ItemRow>, val variants: List<VariantRow>,
     val addonGroups: List<AddonGroupRow>, val addons: List<AddonOptionRow>,
 )
-data class PrinterRow(val id: UUID, val name: String, val connection: String, val address: String, val port: Int, val paperMm: Int,
+@Serializable data class PrinterRow(val id: UUID, val name: String, val connection: String, val address: String, val port: Int, val paperMm: Int,
                       val stationDeviceId: UUID?, val stationName: String, val isBillPrinter: Boolean, val active: Boolean)
-data class AreaRow(val id: UUID, val name: String, val sortOrder: Int, val active: Boolean)
-data class TableRow(val id: UUID, val areaId: UUID, val name: String, val capacity: Int, val sortOrder: Int, val active: Boolean)
-data class RiderRow(val id: UUID, val name: String, val phone: String, val active: Boolean)
+@Serializable data class AreaRow(val id: UUID, val name: String, val sortOrder: Int, val active: Boolean)
+@Serializable data class TableRow(val id: UUID, val areaId: UUID, val name: String, val capacity: Int, val sortOrder: Int, val active: Boolean)
+@Serializable data class RiderRow(val id: UUID, val name: String, val phone: String, val active: Boolean)
 
 /**
  * Restaurant setup (ported from MasterRepository): the shared menu (kitchens, categories, items, sizes, add-ons),
@@ -597,5 +602,3 @@ class Setup(private val db: Db, private val devices: Devices, private val events
     }
 }
 
-private fun java.sql.ResultSet.nl(col: String): Long? = getLong(col).let { if (wasNull()) null else it }
-private fun java.sql.ResultSet.ni(col: String): Int? = getInt(col).let { if (wasNull()) null else it }

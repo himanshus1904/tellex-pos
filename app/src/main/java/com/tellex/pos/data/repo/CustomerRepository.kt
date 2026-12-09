@@ -17,7 +17,7 @@ import com.tellex.pos.domain.AuditLogger
 import com.tellex.pos.domain.Journal
 import com.tellex.pos.core.Perm
 import com.tellex.pos.domain.Sequences
-import com.tellex.pos.print.DocBuilder
+import com.tellex.pos.core.DocBuilder
 import com.tellex.pos.print.PrintManager
 import kotlinx.coroutines.flow.Flow
 import javax.inject.Inject

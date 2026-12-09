@@ -83,6 +83,8 @@ class CloudApp(val cfg: CloudConfig, aiProvider: com.tellex.cloud.ai.LlmProvider
     val recon = Recon(db, outlets)
     val tenancy = Tenancy(db, cfg)
     val devices = Devices(db, cfg, tenancy)
+    val live = LiveHub().also { hub -> devices.onRevoke = { hub.closeDevice(it) } }
+    val pos = PosServices(db, devices)
     val ai: com.tellex.cloud.ai.Ai = if (aiProvider != null)
         com.tellex.cloud.ai.Ai(db, aiConfig ?: com.tellex.cloud.ai.AiConfig(enabled = true, provider = aiProvider.name), aiProvider,
             com.tellex.cloud.ai.AiTools(db, reports, com.tellex.cloud.ai.HelpIndex.load()))
@@ -92,7 +94,7 @@ class CloudApp(val cfg: CloudConfig, aiProvider: com.tellex.cloud.ai.LlmProvider
     val apiLimiter = RateLimiter(600, 60_000)
 }
 
-private fun ApplicationCall.uuidParam(name: String): UUID = runCatching { UUID.fromString(parameters[name]) }.getOrNull() ?: throw notFound()
+internal fun ApplicationCall.uuidParam(name: String): UUID = runCatching { UUID.fromString(parameters[name]) }.getOrNull() ?: throw notFound()
 private fun ApplicationCall.longParam(name: String, def: Long): Long = request.queryParameters[name]?.toLongOrNull() ?: def
 
 /** Session cookie for the browser POS (API and website are on the same site, so SameSite=Strict still works). */
@@ -102,7 +104,11 @@ private fun ApplicationCall.setCookie(name: String, value: String, maxAgeSeconds
 }
 
 fun Application.tellex(app: CloudApp) {
-    install(WebSockets)
+    install(WebSockets) {
+        pingPeriodMillis = 25_000
+        timeoutMillis = 60_000
+        maxFrameSize = 64 * 1024
+    }
     val log = LoggerFactory.getLogger("server")
     // The website runs on its own address (Vercel); only the configured origins may call with cookies.
     intercept(io.ktor.server.application.ApplicationCallPipeline.Plugins) {
@@ -332,6 +338,9 @@ fun Application.tellex(app: CloudApp) {
             }
         }
 
+        // ---- v3 POS: counter, waiter, kitchen, print stations, live pings, website setup and money
+        posApi(app) { block -> limited(block) }
+
         // ---- v3 Tellex super admin
         get("/v1/admin/businesses") { call.limited { app.tenancy.adminList(app.auth.me(call), call.request.queryParameters["status"]).toJson() } }
         post("/v1/admin/businesses") { call.limited { "{\"id\":\"${app.tenancy.adminCreate(app.auth.me(call), call.receiveJson(4096), call.ip(app.trustProxy))}\"}" } }
@@ -383,5 +392,6 @@ fun main() {
     app.jobs.start(bg)
     app.online.start(bg)
     app.ai.start(bg)
+    app.live.listen(bg, cfg)
     embeddedServer(CIO, port = cfg.port, host = "0.0.0.0") { tellex(app) }.start(wait = true)
 }

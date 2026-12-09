@@ -1,4 +1,4 @@
-package com.tellex.pos.print
+package com.tellex.pos.core
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable

@@ -1,4 +1,9 @@
+@file:UseSerializers(com.tellex.cloud.UuidSerializer::class, com.tellex.cloud.InstantMillisSerializer::class)
+
 package com.tellex.cloud.pos
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.UseSerializers
 
 import com.tellex.cloud.Db
 import com.tellex.cloud.Devices
@@ -13,13 +18,13 @@ import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
-data class ExpenseHeadRow(val id: UUID, val name: String, val active: Boolean)
+@Serializable data class ExpenseHeadRow(val id: UUID, val name: String, val active: Boolean)
 
-data class ExpenseIn(
+@Serializable data class ExpenseIn(
     val headId: UUID, val spentAt: Instant, val amount: Long, val mode: String, val paidTo: String = "", val note: String = "",
 )
 
-data class VoucherRow(
+@Serializable data class VoucherRow(
     val id: UUID, val no: Long, val headId: UUID, val head: String, val spentAt: Long, val amount: Long, val mode: String,
     val paidTo: String, val note: String, val deleted: Boolean, val by: String, val createdAt: Long,
 )
@@ -165,10 +170,10 @@ class Expenses(private val db: Db, private val devices: Devices, private val eve
     }
 }
 
-data class StockRow(val itemId: UUID, val code: String, val name: String, val category: String, val qty: Long, val lowAlert: Long, val available: Boolean) {
+@Serializable data class StockRow(val itemId: UUID, val code: String, val name: String, val category: String, val qty: Long, val lowAlert: Long, val available: Boolean) {
     val low get() = qty <= lowAlert
 }
-data class StockTxnRow(val at: Long, val type: String, val qty: Long, val reason: String, val by: String)
+@Serializable data class StockTxnRow(val at: Long, val type: String, val qty: Long, val reason: String, val by: String)
 
 /** Stock entries for items with stock tracking on (ported from StockRepository). Sales move stock in [Billing]. */
 class Stock(private val db: Db, private val devices: Devices, private val events: PosEvents = PosEvents.None) {

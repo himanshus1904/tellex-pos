@@ -1,4 +1,9 @@
+@file:UseSerializers(com.tellex.cloud.UuidSerializer::class, com.tellex.cloud.InstantMillisSerializer::class)
+
 package com.tellex.cloud.pos
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.UseSerializers
 
 import com.tellex.cloud.Tx
 import com.tellex.cloud.uuid
@@ -58,7 +63,7 @@ internal fun Tx.sellItemByCode(outlet: UUID, business: UUID, code: String): Sell
 }
 
 /** Active sizes of the items, with the outlet's prices; a size the outlet marked unavailable is not sellable. */
-private fun Tx.variants(outlet: UUID, itemIds: Collection<UUID>): Map<UUID, List<SellVariant>> =
+internal fun Tx.variants(outlet: UUID, itemIds: Collection<UUID>): Map<UUID, List<SellVariant>> =
     query("""
         SELECT v.id, v.item_id, v.name, v.name_hi,
                COALESCE(o.price_dine_in, v.price_dine_in) AS p_dine, COALESCE(o.price_takeaway, v.price_takeaway) AS p_take,
@@ -73,7 +78,7 @@ private class Group(val id: UUID, val name: String, val min: Int, val max: Int)
 private class AddonRow(val id: UUID, val groupId: UUID, val name: String, val nameHi: String, val price: Long, val active: Boolean)
 
 /** What the customer chose for one item: its size and add-ons (ids from the menu). */
-data class Choice(val variantId: UUID? = null, val addonIds: List<UUID> = emptyList())
+@Serializable data class Choice(val variantId: UUID? = null, val addonIds: List<UUID> = emptyList())
 
 /**
  * Prices each (item, choice) for an order of [type], from the database only. Checks the size belongs to the item and

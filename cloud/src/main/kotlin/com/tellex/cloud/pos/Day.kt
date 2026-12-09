@@ -1,4 +1,9 @@
+@file:UseSerializers(com.tellex.cloud.UuidSerializer::class, com.tellex.cloud.InstantMillisSerializer::class)
+
 package com.tellex.cloud.pos
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.UseSerializers
 
 import com.tellex.cloud.Db
 import com.tellex.cloud.Scope
@@ -11,11 +16,11 @@ import com.tellex.pos.core.Money
 import com.tellex.pos.core.Perm
 import java.util.UUID
 
-data class WorkPeriod(val id: UUID, val openedAt: Long, val openedBy: String, val openingCash: Long, val closedAt: Long?, val closedBy: String?,
+@Serializable data class WorkPeriod(val id: UUID, val openedAt: Long, val openedBy: String, val openingCash: Long, val closedAt: Long?, val closedBy: String?,
                       val expectedCash: Long?, val countedCash: Long?, val note: String)
 
 /** The day's totals: the X report while open, the Z report when closed. Same numbers the dashboard uses. */
-data class DaySummary(
+@Serializable data class DaySummary(
     val wp: WorkPeriod, val billCount: Int, val grossSales: Long, val discount: Long, val tax: Long, val netTotal: Long,
     val byMode: List<Pair<String, Long>>, val voidCount: Int, val voidAmount: Long, val unpaidCount: Int,
     val cancelledItems: Int, val cancelledValue: Long, val ncValue: Long, val cashIn: Long, val expectedCash: Long, val runningOrders: Int,
@@ -23,7 +28,7 @@ data class DaySummary(
 
 class Day(private val db: Db, private val events: PosEvents = PosEvents.None) {
 
-    private fun Tx.period(where: String, vararg args: Any?): WorkPeriod? =
+    internal fun Tx.period(where: String, vararg args: Any?): WorkPeriod? =
         one("""SELECT w.id, w.opened_at, w.opening_cash, w.closed_at, w.expected_cash, w.counted_cash, w.note, o.name AS opened_name, c.name AS closed_name
                FROM work_periods w JOIN staff o ON o.id = w.opened_by LEFT JOIN staff c ON c.id = w.closed_by WHERE $where""", *args) {
             WorkPeriod(it.uuid("id")!!, it.millis("opened_at")!!, it.getString("opened_name"), it.getLong("opening_cash"), it.millis("closed_at"),
@@ -52,7 +57,7 @@ class Day(private val db: Db, private val events: PosEvents = PosEvents.None) {
         summaryIn(outlet, wp)
     }
 
-    private fun Tx.summaryIn(outlet: UUID, wp: WorkPeriod): DaySummary {
+    internal fun Tx.summaryIn(outlet: UUID, wp: WorkPeriod): DaySummary {
         val id = wp.id
         val paid = one("""SELECT count(*), COALESCE(SUM(items_gross + charges), 0), COALESCE(SUM(discount), 0), COALESCE(SUM(cgst + sgst + igst), 0),
                                  COALESCE(SUM(total), 0), COALESCE(SUM(nc_value), 0) FROM bills WHERE work_period_id = ? AND status = 'PAID'""", id) {
