@@ -216,21 +216,7 @@ class MasterRepository @Inject constructor(
     companion object {
         const val CSV_HEADER = "code,name,hindi_name,category,veg(Y/N),price,takeaway_price,delivery_price,swiggy_price,zomato_price,gst_percent,track_stock(Y/N)"
 
-        fun splitCsv(line: String): List<String> {
-            val out = ArrayList<String>(); val sb = StringBuilder(); var q = false; var i = 0
-            while (i < line.length) {
-                val ch = line[i]
-                when {
-                    ch == '"' && q && i + 1 < line.length && line[i + 1] == '"' -> { sb.append('"'); i++ }
-                    ch == '"' -> q = !q
-                    ch == ',' && !q -> { out += sb.toString().trim(); sb.clear() }
-                    else -> sb.append(ch)
-                }
-                i++
-            }
-            out += sb.toString().trim()
-            return out
-        }
+        fun splitCsv(line: String): List<String> = com.tellex.pos.core.Csv.split(line)
     }
 
     /** Parses CSV text and validates every row. Nothing is saved here. */

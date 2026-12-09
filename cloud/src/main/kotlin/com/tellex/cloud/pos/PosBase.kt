@@ -44,6 +44,11 @@ interface PosEvents {
     fun dayClosed(tx: Tx, outlet: UUID, workPeriodId: UUID) {}
     /** Print the running (X) report of an open day. */
     fun xReport(tx: Tx, outlet: UUID, workPeriodId: UUID) {}
+    /** A dues receipt was saved: print it and tell the customer. */
+    fun receiptCreated(tx: Tx, outlet: UUID, receiptId: UUID) {}
+    /** A wallet top-up was saved: tell the customer. */
+    fun walletToppedUp(tx: Tx, outlet: UUID, walletTxnId: UUID) {}
+    fun voucherPrint(tx: Tx, outlet: UUID, voucherId: UUID) {}
     /** Screens showing these topics (floor, kitchen, bills, menu, online, day) should refresh. */
     fun changed(tx: Tx, outlet: UUID, vararg topics: String) {}
 
@@ -113,11 +118,11 @@ internal fun Tx.posAudit(a: Actor, action: String, entity: String, entityId: Any
         approver?.first, approver?.second.orEmpty().take(60), entity, entityId.toString())
 
 /** Saves a journal; [JournalLines.lines] refuses an unbalanced one, and so does the database at commit. */
-internal fun Tx.postJournal(outlet: UUID, j: JournalLines, txn: UUID = UUID.randomUUID()) {
+internal fun Tx.postJournal(outlet: UUID, j: JournalLines, txn: UUID = UUID.randomUUID(), at: java.time.Instant? = null) {
     val lines = j.lines()
     if (lines.isEmpty()) return
-    batch("INSERT INTO ledger_entries(outlet_id, txn_id, at, account, debit, credit, ref_type, ref_id, narration) VALUES (?, ?, now(), ?, ?, ?, ?, ?, ?)",
-        lines.map { arrayOf(outlet, txn, it.account, it.debit, it.credit, j.refType, j.refId, j.narration.take(200)) })
+    batch("INSERT INTO ledger_entries(outlet_id, txn_id, at, account, debit, credit, ref_type, ref_id, narration) VALUES (?, ?, COALESCE(?::timestamptz, now()), ?, ?, ?, ?, ?, ?)",
+        lines.map { arrayOf(outlet, txn, at, it.account, it.debit, it.credit, j.refType, j.refId, j.narration.take(200)) })
 }
 
 internal fun checkRequestId(id: String) {
