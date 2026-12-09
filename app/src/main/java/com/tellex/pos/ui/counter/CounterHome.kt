@@ -22,10 +22,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CallMerge
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.DeliveryDining
 import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Refresh
@@ -113,6 +115,7 @@ class HomeViewModel @Inject constructor(
     val loadError = MutableStateFlow<L?>(null)
     val queue: StateFlow<List<QueuedBill>> = store.queue
     val registration = device.registration
+    val entitlement = device.entitlement
     private var loading: Job? = null
 
     init {
@@ -166,6 +169,7 @@ fun CounterHome(nav: NavHostController, waiter: Boolean = false, onLang: (() -> 
     val queue by vm.queue.collectAsState()
     val user by vm.session.user.collectAsState()
     val reg by vm.registration.collectAsState()
+    val ent by vm.entitlement.collectAsState()
     var tab by rememberSaveable { mutableStateOf(0) }
     var showQueue by remember { mutableStateOf(false) }
     var showExpense by remember { mutableStateOf(false) }
@@ -175,9 +179,12 @@ fun CounterHome(nav: NavHostController, waiter: Boolean = false, onLang: (() -> 
     Column(Modifier.fillMaxSize()) {
         TxTopBar(reg?.outletName ?: tr(T.appName), subtitle = listOfNotNull(user?.name, reg?.label).joinToString(" · ")) {
             if (!waiter && queue.isNotEmpty()) BarAction(tr(L("${queue.size} to send", "${queue.size} भेजने हैं")), Icons.Filled.CloudUpload) { showQueue = true }
+            if (!waiter && ent?.addons?.contains("ONLINE") == true) BarAction(tr(L("Online", "ऑनलाइन")), Icons.Filled.DeliveryDining) { nav.navigate(Routes.ONLINE) }
             if (!waiter) BarAction(tr(L("Bills", "बिल")), Icons.AutoMirrored.Filled.ReceiptLong) { nav.navigate(Routes.BILLS) }
             if (!waiter && vm.can(Perm.EXPENSES)) BarAction(tr(L("Expense", "खर्च")), Icons.Filled.Payments) { vm.loadHeads(); showExpense = true }
             if (!waiter && vm.can(Perm.MANAGE_DAY)) BarAction(tr(L("Day", "दिन")), Icons.Filled.EventAvailable) { nav.navigate(Routes.DAY) }
+            if (!waiter && (vm.can(Perm.VIEW_REPORTS) || vm.can(Perm.BILL_AND_PAY) || vm.can(Perm.MANAGE_DAY)))
+                BarAction(tr(L("Sales", "बिक्री")), Icons.Filled.BarChart) { nav.navigate(Routes.INSIGHTS) }
             BarAction(tr(L("Sign out", "साइन आउट")), Icons.AutoMirrored.Filled.Logout) { vm.signOut() }
         }
         Row(Modifier.fillMaxWidth().background(if (offline) TxColors.DangerSoft else TxColors.PaySoft).padding(horizontal = 16.dp, vertical = 6.dp),

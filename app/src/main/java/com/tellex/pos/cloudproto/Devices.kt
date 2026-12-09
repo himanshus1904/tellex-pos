@@ -37,7 +37,11 @@ object DeviceKinds {
 @Serializable class ApproveReq(val approverId: String, val pin: String, val perm: String)
 @Serializable class ApproveRes(val approval: String, val approver: String)
 @Serializable class DeviceRow(val id: String, val kind: String, val label: String, val name: String, val platform: String, val appVersion: String,
-    val registeredAt: Long, val lastSeen: Long?, val active: Boolean, val pendingOffline: Int = 0)
+    val registeredAt: Long, val lastSeen: Long?, val active: Boolean, val pendingOffline: Int = 0,
+    /** Print helper: the printers installed on its computer, as Windows names them. */
+    val printers: List<String> = emptyList())
+/** Print helper → cloud: the printers installed on the computer (sent on start and when they change). */
+@Serializable class StationPrintersReq(val names: List<String>)
 
 /** Website: staff list and edit. [pin] null keeps the current PIN. */
 @Serializable class StaffDto(val id: String, val name: String, val phone: String, val role: String, val active: Boolean, val allOutlets: Boolean,

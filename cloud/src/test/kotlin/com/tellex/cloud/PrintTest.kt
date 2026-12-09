@@ -197,6 +197,18 @@ class PrintTest {
         go { app.pos.print.retry(cashier, billJob.id) }
     }
 
+    @Test fun thePrintHelperReportsItsComputersPrinters() {
+        go { app.pos.print.reportPrinters(helper, listOf("EPSON TM-T82", " EPSON TM-T82 ", "Microsoft Print to PDF", "bad\u0007name", "x".repeat(121), "")) }
+        val me = Me(ownerAcc, "9876500001", "Asha", admin = false)
+        val row = go { app.devices.list(me, outlet) }.single { it.id == helper.id.toString() }
+        assertEquals(listOf("EPSON TM-T82", "Microsoft Print to PDF"), row.printers)
+        // only the print helper reports printers; a counter is refused
+        assertTrue(fails { app.pos.print.reportPrinters(counter, listOf("X")) } is ApiError)
+        // a later list replaces the earlier one
+        go { app.pos.print.reportPrinters(helper, listOf("TVS RP3160")) }
+        assertEquals(listOf("TVS RP3160"), go { app.devices.list(me, outlet) }.single { it.id == helper.id.toString() }.printers)
+    }
+
     @Test fun payingABillAndClosingTheDayPrintOnTheBillPrinter() {
         go { app.pos.setup.savePrinter(owner, PrinterIn(name = "Counter", connection = "BLUETOOTH", address = "00:11:22:33:44:55", paperMm = 58, stationDeviceId = counter.id, isBillPrinter = true)) }
         val sent = kot(cashier, 1)

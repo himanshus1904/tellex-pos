@@ -11,14 +11,18 @@ import com.tellex.pos.device.RegisterCode
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.timeout
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.request.header
+import io.ktor.client.request.preparePost
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsChannel
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpMethod
 import io.ktor.http.contentType
+import io.ktor.utils.io.readUTF8Line
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -131,6 +135,11 @@ class Cloud @Inject constructor(private val device: DeviceStore) {
         resp.headers["Date"]?.let { d -> runCatching { java.time.ZonedDateTime.parse(d, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli() }.getOrNull() }
             ?.let { clockSkew = it - lastContact }
         if (status in 200..299) return text
+        fail(status, text)
+    }
+
+    /** Turns the cloud's error answer into an [ApiException] (and acts on a removed device or an ended staff session). */
+    private fun fail(status: Int, text: String): Nothing {
         val e = runCatching { wireJson.decodeFromString(ErrorBody.serializer(), text) }.getOrNull() ?: ErrorBody("Something went wrong. Please try again.", "SERVER")
         val msg = L(e.error.ifBlank { "Something went wrong. Please try again." }, e.hi ?: e.error.ifBlank { "कुछ गड़बड़ हुई। कृपया दोबारा कोशिश करें।" })
         when (e.code) {
@@ -138,5 +147,44 @@ class Cloud @Inject constructor(private val device: DeviceStore) {
             "STAFF_LOGIN" -> onStaffSignedOut(msg)
         }
         throw ApiException(status, e.code, msg, e.perm)
+    }
+
+    /**
+     * POSTs [body] and reads a text/event-stream answer line by line, calling [onEvent] for each event (pings skipped).
+     * Answers can take a while (the server sends a ping every 2 s), so this call has its own longer timeouts.
+     * Cancelling the coroutine closes the connection, which stops the work on the server.
+     */
+    suspend fun stream(path: String, body: String, onEvent: suspend (String, kotlinx.serialization.json.JsonObject) -> Unit) {
+        val reg = device.current ?: throw ApiException(401, "DEVICE_REVOKED", L("This device is not registered.", "यह डिवाइस रजिस्टर नहीं है।"))
+        try {
+            http.preparePost(reg.server + path) {
+                header("X-Tellex-App", appVersion)
+                header("Authorization", "Device ${reg.token}")
+                staffToken.token()?.let { header("X-Staff-Session", it) }
+                header("Accept", "text/event-stream")
+                contentType(ContentType.Application.Json); setBody(body)
+                timeout { requestTimeoutMillis = 330_000; socketTimeoutMillis = 30_000 }
+            }.execute { resp ->
+                _online.value = true; lastContact = System.currentTimeMillis()
+                if (resp.status.value !in 200..299) fail(resp.status.value, resp.bodyAsText())
+                val ch = resp.bodyAsChannel()
+                var event = "message"; val data = StringBuilder()
+                while (true) {
+                    val line = ch.readUTF8Line() ?: break
+                    when {
+                        line.isEmpty() -> {
+                            if (event != "ping" && data.isNotEmpty())
+                                runCatching { wireJson.parseToJsonElement(data.toString()) as kotlinx.serialization.json.JsonObject }.getOrNull()?.let { onEvent(event, it) }
+                            event = "message"; data.clear()
+                        }
+                        line.startsWith("event:") -> event = line.removePrefix("event:").trim()
+                        line.startsWith("data:") -> data.append(line.removePrefix("data:").trim())
+                    }
+                }
+            }
+        } catch (e: CancellationException) { throw e
+        } catch (e: ApiException) { throw e
+        } catch (e: PosError) { throw e
+        } catch (e: Exception) { _online.value = false; throw NetworkException(e) }
     }
 }

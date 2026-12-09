@@ -14,6 +14,7 @@ import com.tellex.pos.net.Live
 import com.tellex.pos.net.NetworkException
 import com.tellex.pos.pos.CounterStore
 import com.tellex.pos.pos.CounterSync
+import com.tellex.pos.pos.OnlineAlarm
 import com.tellex.pos.pos.PosApi
 import com.tellex.pos.pos.SignIn
 import com.tellex.pos.pos.StaffSession
@@ -48,6 +49,7 @@ class RootViewModel @Inject constructor(
     private val cloud: Cloud,
     private val live: Live,
     private val sync: CounterSync,
+    private val alarm: OnlineAlarm,
     private val station: PrintStation,
     private val store: CounterStore,
     private val signIn: SignIn,
@@ -59,9 +61,12 @@ class RootViewModel @Inject constructor(
     val start: StateFlow<StartState> = device.registration.map { stateOf(it) }.stateIn(viewModelScope, SharingStarted.Eagerly, StartState.Loading)
     val messages = events.messages
     val online: StateFlow<Boolean> = cloud.online
-    private val _entitlement = MutableStateFlow<Entitlement?>(null)
     /** Null until the cloud has answered; [Entitlement.usable] false = billing is paused for this outlet. */
-    val entitlement: StateFlow<Entitlement?> = _entitlement.asStateFlow()
+    val entitlement: StateFlow<Entitlement?> get() = device.entitlement
+    /** Zomato / Swiggy orders nobody has answered yet (counter only), and whether the alarm is sounding. */
+    val onlineWaiting = alarm.waiting
+    val onlineRinging = alarm.ringing
+    fun muteOnline() = alarm.mute()
 
     private fun stateOf(r: Registration?): StartState = when {
         r == null -> StartState.Register
@@ -76,7 +81,7 @@ class RootViewModel @Inject constructor(
             device.registration.map { it?.deviceId to it?.kind }.distinctUntilChanged().collect { (id, _) ->
                 val r = device.current
                 if (id == null || r == null) { stopAll(); session.signOut(); return@collect }
-                if (r.isCounter) { store.load(); store.bindOutlet(r.outletId); sync.start(); station.start() } else { sync.stop(); station.stop() }
+                if (r.isCounter) { store.load(); store.bindOutlet(r.outletId); sync.start(); station.start(); alarm.start() } else { sync.stop(); station.stop(); alarm.stop() }
                 if (r.isCounter || r.isWaiter) live.start() else live.stop()
                 hello()
             }
@@ -94,14 +99,14 @@ class RootViewModel @Inject constructor(
         }
     }
 
-    private fun stopAll() { sync.stop(); station.stop(); live.stop() }
+    private fun stopAll() { sync.stop(); station.stop(); alarm.stop(); live.stop() }
 
     private suspend fun hello() {
         try {
             val h = api.hello(store.queue.value.size.takeIf { device.current?.isCounter == true })
             device.updateNames(h.outletName, h.businessName, h.label)
             if (h.server.isNotBlank()) device.moveServer(h.server)
-            _entitlement.value = h.entitlement
+            device.setEntitlement(h.entitlement)
         } catch (e: CancellationException) { throw e } catch (e: NetworkException) {
             // offline: the counter keeps billing from its copy; the next reconnect says hello again
         } catch (e: Exception) { Log.w("Tellex", "hello failed", e) }

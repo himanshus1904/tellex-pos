@@ -39,6 +39,12 @@ class DeviceStore @Inject constructor(@ApplicationContext ctx: Context) {
     val registration: StateFlow<Registration?> = _reg.asStateFlow()
     val current: Registration? get() = _reg.value
 
+    private val _entitlement = MutableStateFlow<com.tellex.pos.cloudproto.Entitlement?>(null)
+    /** The outlet's plan and add-ons as the cloud last said (memory only; refreshed on every hello). */
+    val entitlement: StateFlow<com.tellex.pos.cloudproto.Entitlement?> = _entitlement.asStateFlow()
+    fun setEntitlement(e: com.tellex.pos.cloudproto.Entitlement) { _entitlement.value = e }
+    fun hasAddon(a: String) = _entitlement.value?.addons?.contains(a) == true
+
     private fun load(): Registration? = runCatching {
         val token = SecretBox.open(prefs.getString("token", null) ?: return null)
         if (token.isEmpty()) return null

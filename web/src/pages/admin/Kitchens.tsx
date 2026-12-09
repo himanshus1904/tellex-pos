@@ -131,6 +131,7 @@ function PrinterForm({ d, p, onClose, onSaved }: { d: Data; p?: PrinterRow; onCl
   const kinds = stationKinds(conn)
   const stations = d.devices.filter((x) => x.active && kinds.includes(x.kind))
   const stationOk = !station || stations.some((x) => x.id === station)
+  const helperPrinters = conn === 'WINDOWS' ? (stations.find((x) => x.id === station)?.printers ?? []) : []
 
   const save = () => a.run(async () => {
     const n = Number(port)
@@ -165,11 +166,15 @@ function PrinterForm({ d, p, onClose, onSaved }: { d: Data; p?: PrinterRow; onCl
           <Input value={address} onValue={setAddress} placeholder="00:11:22:AA:BB:CC" />
         </Field>
       )}
-      {conn === 'WINDOWS' && (
-        <Field label="Printer name on the computer" hint="Exactly as listed in Windows Printers (the print helper shows the list)">
+      {conn === 'WINDOWS' && (helperPrinters.length > 0 ? (
+        <Field label="Printer on the computer" hint="The printers the print helper found on its computer">
+          <Select value={address} onValue={setAddress} options={[['', 'Choose the printer'], ...[...new Set([...(address ? [address] : []), ...helperPrinters])].map((n) => [n, n] as [string, string])]} />
+        </Field>
+      ) : (
+        <Field label="Printer name on the computer" hint="Choose the print helper below first; its computer's printers are then listed here. Or type the name exactly as in Windows Printers.">
           <Input value={address} onValue={setAddress} maxLength={120} />
         </Field>
-      )}
+      ))}
       <Field label="Printed by" hint={conn === 'WINDOWS'
         ? 'A printer on a Windows computer is printed by the Tellex print helper installed on that computer (Devices → Add → Print helper).'
         : 'Network and Bluetooth printers are printed by an Android counter at this outlet (Devices → Add → Counter).'}>

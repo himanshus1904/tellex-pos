@@ -7,6 +7,7 @@ import io.ktor.server.application.ApplicationCall
 import io.ktor.server.request.header
 import io.ktor.server.request.receiveChannel
 import io.ktor.server.response.header
+import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondText
 import io.ktor.utils.io.readRemaining
 import kotlinx.io.readByteArray
@@ -44,6 +45,10 @@ suspend fun ApplicationCall.handle(block: suspend () -> Any) {
         when (val r = block()) {
             is String -> respondText(r, ContentType.Application.Json)
             is Streamed -> Unit
+            is RawBytes -> {
+                response.header(HttpHeaders.ContentDisposition, "attachment; filename=\"" + r.fileName.filter { c -> c.isLetterOrDigit() || c in "._-" } + "\"")
+                respondBytes(r.bytes, r.type)
+            }
             is Raw -> {
                 r.fileName?.let { response.header(HttpHeaders.ContentDisposition, "attachment; filename=\"" + it.filter { c -> c.isLetterOrDigit() || c in "._-" } + "\"") }
                 respondText(r.text, r.type)
@@ -82,6 +87,8 @@ object Streamed
 
 /** A non-JSON answer (e.g. a CSV download). */
 class Raw(val text: String, val type: ContentType, val fileName: String? = null)
+/** A file download (an Excel report). */
+class RawBytes(val bytes: ByteArray, val type: ContentType, val fileName: String)
 
 /** Reads the body with a hard size limit (also for chunked bodies without Content-Length). */
 suspend fun ApplicationCall.bodyBytes(limit: Long = 256 * 1024): ByteArray {

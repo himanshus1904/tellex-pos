@@ -16,14 +16,6 @@ application {
 val shared = listOf("core", "integrations", "recon", "cloudproto").map { "../app/src/main/java/com/tellex/pos/$it" }
 sourceSets { main { kotlin { shared.forEach { srcDir(it) } } } }
 
-// One source for the dashboard charts, the AI chat widget and the Inter font: the tablet's web assets are copied into
-// the portal at build time, so the owner portal and the PC/TV dashboard can never drift apart.
-val webShared = "../app/src/main/assets/web"
-tasks.processResources {
-    from(webShared) { include("charts.js", "charts.css", "ai-chat.js", "ai-chat.css"); into("portal") }
-    from("$webShared/fonts") { include("*.woff2"); into("portal") }
-}
-
 dependencies {
     implementation(libs.ktor.server.core)
     implementation(libs.ktor.server.cio)

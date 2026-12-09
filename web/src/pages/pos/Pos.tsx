@@ -4,14 +4,15 @@
 import { useEffect, useState } from 'preact/hooks'
 import { api, qs } from '../../api'
 import { dateTime, money, since, time } from '../../format'
-import { useLive } from '../../live'
-import type { BillBrief, BillDto, DayRes, Floor, FloorTable, JobStatus, OrderBrief, SellMenu } from '../../types'
+import { serverNow, useLive } from '../../live'
+import type { BillBrief, BillDto, DayRes, Floor, FloorTable, JobStatus, OnlineBoard, OrderBrief, SellMenu } from '../../types'
+import { OnlineList, PLATFORM, StoreSwitches, useRing } from '../../ui/online'
 import { act, confirmDialog, Empty, ErrorBox, Field, Input, Loaded, Modal, MoneyInput, useAction, useLoad } from '../../ui/kit'
 import { DeviceGate, useDevice, withApproval } from './device'
 import { OrderScreen, TYPE_LABEL } from './Order'
 import { PayBill } from './Pay'
 
-type View = { v: 'floor' } | { v: 'order'; type: string; table: FloorTable | null; orderId: string | null } | { v: 'bills' } | { v: 'day' }
+type View = { v: 'floor' } | { v: 'online' } | { v: 'order'; type: string; table: FloorTable | null; orderId: string | null } | { v: 'bills' } | { v: 'day' }
 
 export function PosApp() {
   return <DeviceGate kinds={['POS_WEB', 'COUNTER', 'MAIN']} needsStaff={true}><Pos /></DeviceGate>
@@ -24,6 +25,13 @@ function Pos() {
   useLive('/v1/live', ['menu'], menu.reload)
   const problems = useLoad(() => api.get<JobStatus[]>('/v1/pos/print/problems'), [])
   const up = useLive('/v1/live', ['print'], problems.reload)
+  const hasOnline = d.hello.entitlement.addons.includes('ONLINE')
+  const online = useLoad(() => hasOnline ? api.get<OnlineBoard>('/v1/pos/online') : Promise.resolve(null), [hasOnline])
+  useLive(hasOnline ? '/v1/live' : null, ['online'], online.reload)
+  // the live socket brings news at once; this is only a safety net if a ping is missed
+  useEffect(() => { if (!hasOnline) return; const t = window.setInterval(online.reload, 30_000); return () => window.clearInterval(t) }, [hasOnline, online.reload])
+  const waiting = (online.data?.orders ?? []).filter((o) => o.state === 'NEW')
+  const ring = useRing(waiting.length > 0 && d.can('ACCEPT_ONLINE_ORDER'))
 
   return (
     <div class="pos">
@@ -34,6 +42,8 @@ function Pos() {
           <button class={'btn ghost small'} onClick={() => setView({ v: 'floor' })}>Tables</button>
           <button class="btn ghost small" onClick={() => setView({ v: 'order', type: 'TAKEAWAY', table: null, orderId: null })}>+ Takeaway</button>
           <button class="btn ghost small" onClick={() => setView({ v: 'order', type: 'DELIVERY', table: null, orderId: null })}>+ Delivery</button>
+          {hasOnline && online.data?.connected && <button class={'btn small ' + (waiting.length ? 'danger' : 'ghost')} onClick={() => setView({ v: 'online' })}>
+            Online{waiting.length > 0 ? ` (${waiting.length} new)` : ''}</button>}
           <button class="btn ghost small" onClick={() => setView({ v: 'bills' })}>Bills</button>
           {d.can('MANAGE_DAY') && <button class="btn ghost small" onClick={() => setView({ v: 'day' })}>Day</button>}
         </div>
@@ -43,10 +53,17 @@ function Pos() {
         <span>{d.staff?.name}</span>
         <button class="btn ghost small" onClick={() => void d.lock()}>Lock</button>
       </div>
+      {waiting.length > 0 && view.v !== 'online' && (
+        <button class="online-banner" onClick={() => { ring.unlock(); setView({ v: 'online' }) }}>
+          New {waiting.map((o) => PLATFORM[o.platform] ?? 'online').join(', ')} order{waiting.length > 1 ? 's' : ''}: tap to see
+        </button>
+      )}
+      {ring.blocked && <button class="online-banner" onClick={ring.unlock}>Tap here to turn on the sound for new online orders</button>}
       <div class="pos-body">
         {!menu.data ? <div class="floor"><Loaded load={menu}>{() => null}</Loaded></div>
           : view.v === 'order' ? <OrderScreen key={(view.orderId ?? '') + (view.table?.id ?? '') + view.type} menu={menu.data} type={view.type} tableId={view.table?.id ?? null}
               tableName={view.table?.name ?? null} orderId={view.orderId} onClose={() => setView({ v: 'floor' })} />
+          : view.v === 'online' ? <OnlineView board={online.data ?? null} reload={online.reload} ring={ring} />
           : view.v === 'bills' ? <Bills />
           : view.v === 'day' ? <DayView />
           : <FloorView open={(type, table, orderId) => setView({ v: 'order', type, table, orderId })} />}
@@ -246,6 +263,29 @@ function DayView() {
           </div>
         </div>
       )}</Loaded>
+    </div>
+  )
+}
+
+function OnlineView({ board, reload, ring }: { board: OnlineBoard | null; reload: () => void; ring: ReturnType<typeof useRing> }) {
+  const d = useDevice()
+  // the platform's deadline is in server time: count down against the server's clock, not this computer's
+  const [now, setNow] = useState(serverNow('/v1/live'))
+  useEffect(() => { const t = window.setInterval(() => setNow(serverNow('/v1/live')), 1000); return () => window.clearInterval(t) }, [])
+  if (!board) return <div class="floor"><p class="muted">Loading…</p></div>
+  if (!board.connected) return <div class="floor"><Empty>Zomato / Swiggy is not connected for this outlet. The owner connects it in the website: Integrations.</Empty></div>
+  const paths = { act: (id: number) => `/v1/pos/online/${id}/action`, store: '/v1/pos/online/store' }
+  return (
+    <div class="floor stack">
+      <div class="row" style={{ flexWrap: 'wrap', gap: 10 }}>
+        <h2 class="grow" style={{ margin: 0 }}>Zomato & Swiggy</h2>
+        <StoreSwitches board={board} paths={paths} canPause={d.can('ACCEPT_ONLINE_ORDER')} reload={reload} withApproval={withApproval} />
+        <button class="btn ghost small" onClick={() => ring.setMuted(!ring.muted)}>{ring.muted ? 'Sound off' : 'Sound on'}</button>
+      </div>
+      {!board.enabled && <div class="warn">Online orders are switched off in the website.</div>}
+      {board.status === 'FAILED' && <div class="warn">The integrator is not answering: {board.statusMsg || 'check the connection in the website.'}</div>}
+      {board.autoAccept && <p class="small muted">Auto-accept is on: orders nobody answers are accepted by Tellex.</p>}
+      <OnlineList board={board} paths={paths} canAct={d.can('ACCEPT_ONLINE_ORDER')} reload={reload} now={now} withApproval={withApproval} />
     </div>
   )
 }

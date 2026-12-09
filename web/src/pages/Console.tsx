@@ -22,6 +22,12 @@ import { DayPage } from './admin/Day'
 import { CustomersPage } from './admin/Customers'
 import { ExpensesPage } from './admin/Expenses'
 import { StockPage } from './admin/Stock'
+import { DashboardPage } from './admin/Dashboard'
+import { ReportsPage } from './admin/Reports'
+import { AskAiPage } from './admin/AskAi'
+import { OnlinePage } from './admin/Online'
+import { MessagesPage } from './admin/Messages'
+import { PayoutsPage } from './admin/Payouts'
 
 export interface OutletCtx {
   outletId: string
@@ -52,6 +58,11 @@ const GROUPS: [string, Page[]][] = [
     { key: 'bills', label: 'Bills', component: BillsPage },
     { key: 'day', label: 'Day & Z report', component: DayPage },
   ]],
+  ['Sales', [
+    { key: 'dashboard', label: 'Dashboard', component: DashboardPage, roles: MONEY },
+    { key: 'reports', label: 'Reports', component: ReportsPage, roles: MONEY },
+    { key: 'ai', label: 'Ask AI', component: AskAiPage, roles: ['OWNER', 'MANAGER', 'ACCOUNTANT'] },
+  ]],
   ['Menu & floor', [
     { key: 'menu', label: 'Menu', component: MenuPage, roles: EDIT },
     { key: 'floor', label: 'Tables & delivery', component: FloorPage, roles: EDIT },
@@ -66,6 +77,11 @@ const GROUPS: [string, Page[]][] = [
     { key: 'customers', label: 'Customers & dues', component: CustomersPage, roles: MONEY },
     { key: 'expenses', label: 'Expenses', component: ExpensesPage, roles: MONEY },
     { key: 'stock', label: 'Stock', component: StockPage, roles: MONEY },
+    { key: 'payouts', label: 'Zomato & Swiggy payouts', component: PayoutsPage, roles: MONEY },
+  ]],
+  ['Integrations', [
+    { key: 'online', label: 'Zomato & Swiggy', component: OnlinePage, roles: MONEY },
+    { key: 'messages', label: 'SMS & WhatsApp', component: MessagesPage, roles: EDIT },
   ]],
   ['Settings', [
     { key: 'start', label: 'Getting started', component: Start, roles: EDIT },

@@ -8,3 +8,6 @@ th, td { padding: 6px 4px; border-bottom: 1px solid #E3E8F0; text-align: left; v
 td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 small { color: #5B6475; }
 table.t td { border: 0; padding: 3px 4px; } tr.s td { font-weight: 800; font-size: 18px; border-top: 2px solid #0F172A; padding-top: 8px; }
+.paid { background: #E7F6EC; color: #147A3A; font-weight: 700; padding: 6px; border-radius: 8px; text-align: center; }
+.unpaid { background: #FEF3E2; color: #B45309; font-weight: 700; padding: 6px; border-radius: 8px; text-align: center; }
+a.pay { display: inline-block; margin-top: 14px; background: #147A3A; color: #fff; text-decoration: none; font-weight: 700; padding: 12px 22px; border-radius: 10px; }

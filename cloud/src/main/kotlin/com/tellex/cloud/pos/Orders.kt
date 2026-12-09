@@ -13,6 +13,7 @@ import com.tellex.cloud.Devices
 import com.tellex.cloud.StaffCtx
 import com.tellex.cloud.Tx
 import com.tellex.cloud.uuid
+import com.tellex.pos.core.AddonPickDto
 import com.tellex.pos.core.Perm
 import com.tellex.pos.core.Validators
 import java.sql.ResultSet
@@ -20,6 +21,9 @@ import java.util.UUID
 
 val ORDER_TYPES = setOf("DINE_IN", "TAKEAWAY", "DELIVERY", "SWIGGY", "ZOMATO", "EXPRESS")
 val KITCHEN_STATUSES = setOf("NEW", "PREPARING", "READY", "SERVED")
+
+/** The POS order type of an online order's platform. */
+fun onlineType(platform: String) = when (platform) { "ZOMATO" -> "ZOMATO"; "SWIGGY" -> "SWIGGY"; else -> "DELIVERY" }
 
 /** One line the waiter or cashier sends to the kitchen. */
 @Serializable data class Line(val itemId: UUID, val qty: Int, val note: String = "", val choice: Choice = Choice())
@@ -304,6 +308,98 @@ class Orders(private val db: Db, private val devices: Devices, private val event
             posAudit(c, "ORDER_CANCEL", "order", orderId, "#${o.orderNo} sent=${sent.isNotEmpty()} reason=$reason", approver)
             events.changed(this, out, "floor", "kitchen")
         }
+    }
+
+    // ---------------------------------------------------------------- Zomato / Swiggy (called by Online inside its transaction)
+
+    /**
+     * Creates the POS order and its KOTs (one per kitchen section) for an accepted online order, inside the caller's
+     * transaction: the platform is told "accepted" only if the kitchen got it. Lines are matched to the menu by item
+     * code and sizes by the reference sent with the menu; a line not on the menu is still cooked and billed under the
+     * platform's name. Prices are what the platform charged. Idempotent per online order.
+     * Returns the order and the names of lines that did not match the menu.
+     */
+    internal fun Tx.placeOnline(t: Till, agg: AggOrderDto, aggId: Long, requestId: String): Pair<UUID, List<String>> {
+        one("SELECT id FROM orders WHERE agg_order_id = ?", aggId) { it.uuid("id")!! }?.let { return it to emptyList() }
+        val out = t.outlet
+        if (agg.items.isEmpty() || agg.items.size > 200 || agg.items.any { it.qty !in 1..999 || it.unitPrice !in 0..10_000_000 || it.options.size > 30 || it.options.any { o -> o.price !in 0..10_000_000 } })
+            rule("The online order has no valid items. Check it on the platform.", "ऑनलाइन ऑर्डर में सही आइटम नहीं हैं। प्लेटफ़ॉर्म पर देखें।")
+        requireCanSell(out)
+        val wp = openDay(out)
+        val cfg = outletCfg(out)
+        val no = nextSeq(out, "ORD:$wp")
+        val type = onlineType(agg.platform)
+        val phone = agg.customerPhone.filter { it.isDigit() }.takeLast(10).takeIf { Validators.isValidIndianMobile(it) }.orEmpty()
+        val orderId = one("""INSERT INTO orders(outlet_id, order_no, type, created_by, device_id, work_period_id, customer_name, customer_phone, delivery_address,
+                                                platform_ref, note, agg_order_id)
+                             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id""",
+            out, no, type, t.staffId, t.deviceId, wp, Validators.cleanName(agg.customerName, 60), phone, agg.address.trim().take(200),
+            agg.externalId.trim().take(40), Validators.cleanName(agg.note, 200), aggId) { it.uuid("id")!! }!!
+
+        val byCode = HashMap<String, SellItem?>()
+        val matched = agg.items.map { l ->
+            l.ref.trim().takeIf { it.isNotEmpty() && it.length <= 20 }?.let { code -> byCode.getOrPut(code.lowercase()) { sellItemByCode(out, t.business, code) } }
+        }
+        fun sizeId(o: AggOption) = o.ref.takeIf { it.startsWith("V") }?.let { uuidOrNull(it.drop(1)) }
+        val sizeIds = agg.items.flatMap { l -> l.options.mapNotNull { sizeId(it) } }.toSet()
+        val sizes = if (sizeIds.isEmpty()) emptyMap() else
+            query("SELECT id, item_id, name FROM item_variants WHERE id = ANY(?)", uuids(sizeIds)) { it.uuid("id")!! to (it.uuid("item_id")!! to it.getString("name")) }.toMap()
+
+        class Row(val item: SellItem?, val name: String, val size: Pair<UUID, String>?, val addons: List<AddonPickDto>, val unit: Long, val l: AggItem)
+        val rows = agg.items.mapIndexed { i, l ->
+            val item = matched[i]
+            val size = item?.let { m -> l.options.firstNotNullOfOrNull { o -> sizeId(o)?.takeIf { sizes[it]?.first == m.id }?.let { id -> id to sizes.getValue(id).second } } }
+            val addons = l.options.filter { o -> size == null || sizeId(o) != size.first }
+                .map { o -> AddonPickDto(o.ref.removePrefix("A").take(40), Validators.cleanName(o.name, 60).ifEmpty { "Add-on" }, o.price, "") }
+            Row(item, item?.name ?: Validators.cleanName(l.name, 80).ifEmpty { "Item" }, size, addons, l.unitPrice + l.options.sumOf { it.price }, l)
+        }
+        // a line not on the menu goes on the ticket of the order's first known section (most likely the main kitchen)
+        val fallback = rows.firstNotNullOfOrNull { it.item?.kitchenId }
+        val groups = LinkedHashMap<UUID?, MutableList<Row>>()
+        rows.forEach { groups.getOrPut(it.item?.kitchenId ?: fallback) { ArrayList() } += it }
+        val kotIds = groups.entries.mapIndexed { idx, (kitchen, list) ->
+            val kotNo = nextSeq(out, "KOT:$wp")
+            val kotId = one("""INSERT INTO kots(outlet_id, order_id, kot_no, kitchen_id, work_period_id, created_by, request_id, request_idx)
+                               VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id""", out, orderId, kotNo, kitchen, wp, t.staffId, requestId, idx) { it.uuid("id")!! }!!
+            batch("""INSERT INTO order_items(outlet_id, order_id, menu_item_id, variant_id, name, name_hi, variant_name, is_veg, unit_price, tax_bps, qty, note, kitchen_id, kot_id, addons)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                list.map { r ->
+                    arrayOf(out, orderId, r.item?.id, r.size?.first, r.name, r.item?.nameHi.orEmpty(), r.size?.second.orEmpty(), r.item?.isVeg ?: true, r.unit,
+                        r.item?.taxBps ?: cfg.defaultTaxBps, r.l.qty, Validators.cleanName(r.l.note, 80), kitchen, kotId, Tx.Json(addonsJson(r.addons)))
+                })
+            kotId
+        }
+        val unmatched = rows.filter { it.item == null }.map { it.name }
+        posAudit(t.actor, "ONLINE_ORDER_CREATE", "order", orderId,
+            "#$no $type ${agg.externalId.take(40)} items=${rows.sumOf { it.l.qty }}${if (unmatched.isEmpty()) "" else " not on menu: ${unmatched.joinToString().take(200)}"}")
+        events.kotsSent(this, out, kotIds)
+        events.changed(this, out, "floor", "kitchen")
+        return orderId to unmatched
+    }
+
+    /**
+     * The platform (or the customer) cancelled an accepted order: what the kitchen has is cancelled with a "do not
+     * cook" slip and the order closes. A billed order is left for staff to look at; its status is returned instead.
+     */
+    internal fun Tx.cancelOnline(t: Till, orderId: UUID, reason: String): String? {
+        val o = orderOf(t.outlet, orderId, lock = true) ?: return null
+        if (o.status != "OPEN") return o.status
+        val r = reason.trim().ifBlank { "Cancelled on the platform" }.take(120)
+        update("DELETE FROM order_items WHERE order_id = ? AND kot_id IS NULL", orderId)
+        val sent = query("SELECT DISTINCT kot_id FROM order_items WHERE order_id = ? AND status = 'ACTIVE' AND kot_id IS NOT NULL", orderId) { it.getObject(1) as UUID }
+        sent.sorted().forEach { k ->
+            one("SELECT 1 FROM kots WHERE id = ? FOR UPDATE", k) { }
+            val ids = query("SELECT id FROM order_items WHERE kot_id = ? AND order_id = ? AND status = 'ACTIVE' FOR UPDATE", k, orderId) { it.getObject(1) as UUID }
+            if (ids.isEmpty()) return@forEach
+            update("UPDATE order_items SET status = 'CANCELLED', cancel_reason = ?, cancelled_by = ?, cancelled_at = now() WHERE id = ANY(?)", r, t.staffId, uuids(ids))
+            if (long("SELECT count(*) FROM order_items WHERE kot_id = ? AND status = 'ACTIVE'", k) == 0L)
+                update("UPDATE kots SET status = 'CANCELLED', reason = ? WHERE id = ? AND status = 'ACTIVE'", r, k)
+            events.itemsCancelled(this, t.outlet, k, ids, r)
+        }
+        update("UPDATE orders SET status = 'CANCELLED', note = ?, version = version + 1, updated_at = now() WHERE id = ?", "${o.note} Cancelled: $r".trim().take(200), orderId)
+        posAudit(t.actor, "ONLINE_ORDER_CANCEL", "order", orderId, "#${o.orderNo} $r")
+        events.changed(this, t.outlet, "floor", "kitchen")
+        return "CANCELLED"
     }
 
     /** Moves a running dine-in order to another table; if that table has a running order, the two are merged. */

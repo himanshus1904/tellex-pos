@@ -100,7 +100,7 @@ class Db(cfg: CloudConfig) {
         }
     }
 
-    private val names = mapOf(1 to "init", 2 to "orders", 3 to "online", 4 to "recon", 5 to "dashboard", 6 to "ai", 7 to "tenancy", 8 to "pos", 9 to "backoffice", 10 to "print")
+    private val names = mapOf(1 to "init", 2 to "orders", 3 to "online", 4 to "recon", 5 to "dashboard", 6 to "ai", 7 to "tenancy", 8 to "pos", 9 to "backoffice", 10 to "print", 11 to "rewire", 12 to "online_pos", 13 to "messaging", 14 to "payouts", 15 to "drop_sync")
 
     /** Runs [block] in one transaction with the row-level-security context of [scope]. */
     suspend fun <T> tx(scope: Scope, block: Tx.() -> T): T = withContext(Dispatchers.IO) {
@@ -120,6 +120,29 @@ class Db(cfg: CloudConfig) {
     }
 
     fun close() = ds.close()
+
+    /** This server, for [lease]. */
+    val holder: String = UUID.randomUUID().toString()
+
+    /**
+     * Takes (or renews) the named lease for [seconds] if no other server holds a live one. Background jobs call it
+     * before each round, so with several servers only one runs the job, and another takes over within [seconds] if it dies.
+     */
+    suspend fun lease(name: String, seconds: Int): Boolean = tx(Scope.SYSTEM) {
+        one("""INSERT INTO job_leases(name, holder, until) VALUES (?, ?, now() + make_interval(secs => ?))
+               ON CONFLICT (name) DO UPDATE SET holder = EXCLUDED.holder, until = EXCLUDED.until
+               WHERE job_leases.until < now() OR job_leases.holder = EXCLUDED.holder RETURNING 1""", name, holder, seconds) { true } == true
+    }
+
+    /**
+     * A limit shared by every server: at most [max] hits per [windowSeconds] for [key] (a fixed window). Returns false
+     * once the limit is reached (tries over the limit still count, so hammering does not help).
+     */
+    suspend fun allow(key: String, max: Int, windowSeconds: Int): Boolean = tx(Scope.SYSTEM) {
+        val n = one("""INSERT INTO rate_hits(key, window_start, hits) VALUES (?, to_timestamp(floor(extract(epoch FROM now()) / ?) * ?), 1)
+                       ON CONFLICT (key, window_start) DO UPDATE SET hits = rate_hits.hits + 1 RETURNING hits""", key.take(120), windowSeconds, windowSeconds) { it.getInt(1) } ?: 1
+        n <= max
+    }
 }
 
 /** Small JDBC helpers; every value goes through a bound parameter. */

@@ -1,6 +1,7 @@
 package com.tellex.cloud.pos
 
 import com.tellex.pos.cloudproto.*
+import com.tellex.cloud.Actor
 import com.tellex.cloud.Db
 import com.tellex.cloud.Devices
 import com.tellex.cloud.StaffCtx
@@ -34,9 +35,30 @@ data class BillPreview(
     val ncValue: Long, val unsentCount: Int,
 )
 
+/**
+ * Who is at the till for a bill: a staff member on a device, or Tellex itself for an online order ([staffId] null).
+ * [authorize] asks for a permission (with a manager's approval where the device allows one).
+ */
+internal class Till(
+    val outlet: UUID, val business: UUID, val staffId: UUID?, val deviceId: UUID?, val actor: Actor,
+    val authorize: Tx.(Perm, String?) -> Pair<UUID, String>?,
+)
+
+/** The till for a back-office caller: a staff member on a device (approvals allowed) or a website user (their role). */
+internal fun tillOf(devices: Devices, who: Who) =
+    Till(who.outletId, who.businessId, who.staffId, (who as? Who.OnDevice)?.c?.dev?.id, who.actor) { p, a -> authorize(devices, who, p, a) }
+
+/** Tellex itself (auto-accept, a rider picking up an order). It is never allowed anything that needs a manager. */
+internal fun systemTill(outlet: UUID, business: UUID, name: String) =
+    Till(outlet, business, null, null, Actor(businessId = business, outletId = outlet, name = name)) { p, _ ->
+        rule("${p.label.en} needs a manager.", "${p.label.hi} के लिए मैनेजर चाहिए।")
+    }
+
 class Billing(private val db: Db, private val devices: Devices, private val events: PosEvents = PosEvents.None) {
 
     private fun Tx.authorize(c: StaffCtx, perm: Perm, approval: String?) = with(devices) { authorize(c, perm, approval) }
+
+    private fun StaffCtx.till() = Till(dev.outletId, dev.businessId, staffId, dev.id, actor) { p, a -> authorize(this@till, p, a) }
 
     private fun checkDiscount(d: Discount?) {
         when (d) {
@@ -91,12 +113,12 @@ class Billing(private val db: Db, private val devices: Devices, private val even
                            print: Boolean = true, expectedVersions: Map<UUID, Int> = emptyMap()): UUID {
         c.require(Perm.BILL_AND_PAY)
         checkDiscount(discount)
-        return db.tx(c.scope) { createIn(c, orderIds, discount, discountReason, approval, print, expectedVersions) }
+        return db.tx(c.scope) { createIn(c.till(), orderIds, discount, discountReason, approval, print, expectedVersions) }
     }
 
-    private fun Tx.createIn(c: StaffCtx, orderIds: List<UUID>, discount: Discount?, discountReason: String, approval: String?,
+    private fun Tx.createIn(t: Till, orderIds: List<UUID>, discount: Discount?, discountReason: String, approval: String?,
                             print: Boolean, expectedVersions: Map<UUID, Int>): UUID {
-        val out = c.dev.outletId
+        val out = t.outlet
         requireCanSell(out)
         val wp = openDay(out)
         val cfg = outletCfg(out)
@@ -119,7 +141,7 @@ class Billing(private val db: Db, private val devices: Devices, private val even
         if (pv.tax.discount > 0) {
             if (discountReason.isBlank()) rule("Please enter a reason for the discount.", "छूट का कारण लिखें।")
             val pct = BillMath.discountBps(pv.tax)
-            if (pct > cfg.cashierMaxDiscountBps) approver = authorize(c, Perm.HIGH_DISCOUNT, approval)
+            if (pct > cfg.cashierMaxDiscountBps) approver = t.authorize(this, Perm.HIGH_DISCOUNT, approval)
         }
 
         val nowMs = long("SELECT (extract(epoch FROM now()) * 1000)::bigint")
@@ -138,24 +160,24 @@ class Billing(private val db: Db, private val devices: Devices, private val even
             one("SELECT name, phone, gstin FROM customers WHERE id = ? AND business_id = ?", id, cfg.businessId) { Triple(it.getString(1), it.getString(2), it.getString(3)) }
         }
         val label = "${cfg.billPrefix}$no"
-        val t = pv.tax
+        val tx = pv.tax
         val billId = one("""INSERT INTO bills(outlet_id, fy, bill_no, bill_label, order_type, table_label, customer_id, customer_name, customer_phone, customer_gstin,
                                items_gross, discount, discount_label, discount_reason, charges, taxable, cgst, sgst, igst, round_off, total, nc_value,
                                items, tax_rows, charge_lines, work_period_id, created_by, device_id, delivery_person_id, platform_ref)
                             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id""",
             out, fy, no, label, first.type, tableLabel.take(120), first.customerId, first.customerName.ifBlank { customer?.first.orEmpty() },
             first.customerPhone.ifBlank { customer?.second.orEmpty() }, customer?.third.orEmpty(),
-            t.itemsGross, t.discount, (discount as? Discount.Percent)?.let { Bps.format(it.bps) }.orEmpty(), discountReason.take(120),
-            t.chargesGross, t.taxable, t.cgst, t.sgst, t.igst, t.roundOff, t.grandTotal, pv.ncValue,
+            tx.itemsGross, tx.discount, (discount as? Discount.Percent)?.let { Bps.format(it.bps) }.orEmpty(), discountReason.take(120),
+            tx.chargesGross, tx.taxable, tx.cgst, tx.sgst, tx.igst, tx.roundOff, tx.grandTotal, pv.ncValue,
             Tx.Json(json.encodeToString(ListSerializer(BillLine.serializer()), pv.lines)),
-            Tx.Json(json.encodeToString(ListSerializer(TaxRowDto.serializer()), t.rows.map { TaxRowDto(it.taxBps, it.taxable, it.cgst, it.sgst, it.igst) })),
+            Tx.Json(json.encodeToString(ListSerializer(TaxRowDto.serializer()), tx.rows.map { TaxRowDto(it.taxBps, it.taxable, it.cgst, it.sgst, it.igst) })),
             Tx.Json(json.encodeToString(ListSerializer(ChargeLine.serializer()), pv.charges)),
-            wp, c.staffId, c.dev.id, first.deliveryPersonId,
+            wp, t.staffId, t.deviceId, first.deliveryPersonId,
             if (first.type == "SWIGGY" || first.type == "ZOMATO") first.platformRef.trim() else "") { it.uuid("id")!! }!!
         batch("INSERT INTO bill_orders(bill_id, order_id, outlet_id) VALUES (?, ?, ?)", ids.map { arrayOf(billId, it, out) })
         update("UPDATE orders SET status = 'BILLED', bill_id = ?, version = version + 1, updated_at = now() WHERE id = ANY(?)", billId, uuids(ids))
-        posAudit(c, "BILL_CREATE", "bill", billId,
-            "$label total=${Money.plain(t.grandTotal)} disc=${Money.plain(t.discount)} orders=${inOrder.joinToString(",") { "#${it.orderNo}" }}", approver)
+        posAudit(t.actor, "BILL_CREATE", "bill", billId,
+            "$label total=${Money.plain(tx.grandTotal)} disc=${Money.plain(tx.discount)} orders=${inOrder.joinToString(",") { "#${it.orderNo}" }}", approver)
         events.billCreated(this, out, billId, print && cfg.autoPrintBill)
         events.changed(this, out, "floor", "bills")
         return billId
@@ -203,7 +225,7 @@ class Billing(private val db: Db, private val devices: Devices, private val even
         checkPayments(payments)
         db.tx(c.scope) {
             lockRequest(c.dev.outletId, requestId)
-            settleIn(c, billId, payments, requestId, approval)
+            settleIn(c.till(), billId, payments, requestId, approval)
         }
     }
 
@@ -214,8 +236,8 @@ class Billing(private val db: Db, private val devices: Devices, private val even
             rule("Choose the customer for credit or wallet.", "उधार या वॉलेट के लिए ग्राहक चुनें।")
     }
 
-    private fun Tx.settleIn(c: StaffCtx, billId: UUID, payments: List<PayIn>, requestId: String, approval: String?) {
-        val out = c.dev.outletId
+    private fun Tx.settleIn(t: Till, billId: UUID, payments: List<PayIn>, requestId: String, approval: String?) {
+        val out = t.outlet
         val wp = openDay(out)
         val bill = lockBill(out, billId)
         if (bill.status == "PAID" && one("SELECT 1 FROM payments WHERE bill_id = ? AND request_id = ?", billId, requestId) { true } == true) return
@@ -228,7 +250,7 @@ class Billing(private val db: Db, private val devices: Devices, private val even
 
         // customers' accounts, locked in id order
         val accounts = payments.mapNotNull { it.customerId }.toSortedSet().associateWith { id ->
-            lockAccount(out, c.dev.businessId, id) ?: rule("Customer not found.", "ग्राहक नहीं मिला।")
+            lockAccount(out, t.business, id) ?: rule("Customer not found.", "ग्राहक नहीं मिला।")
         }.toMutableMap()
         var approver: Pair<UUID, String>? = null
         payments.forEachIndexed { i, p ->
@@ -236,7 +258,7 @@ class Billing(private val db: Db, private val devices: Devices, private val even
                 "CREDIT" -> {
                     val a = accounts.getValue(p.customerId!!)
                     if (!a.isCredit) rule("${a.name} is not a credit customer.", "${a.name} उधार ग्राहक नहीं है।")
-                    if (a.limit > 0 && a.outstanding + p.amount > a.limit) approver = authorize(c, Perm.CREDIT_OVER_LIMIT, approval)
+                    if (a.limit > 0 && a.outstanding + p.amount > a.limit) approver = t.authorize(this, Perm.CREDIT_OVER_LIMIT, approval)
                     update("UPDATE customer_accounts SET outstanding = outstanding + ?, updated_at = now() WHERE outlet_id = ? AND customer_id = ?", p.amount, out, a.customerId)
                     accounts[a.customerId] = Account(a.customerId, a.name, a.isCredit, a.limit, a.outstanding + p.amount, a.wallet)
                 }
@@ -244,12 +266,12 @@ class Billing(private val db: Db, private val devices: Devices, private val even
                     val a = accounts.getValue(p.customerId!!)
                     if (a.wallet < p.amount) rule("Wallet balance is only ${Money.format(a.wallet)}.", "वॉलेट में सिर्फ़ ${Money.format(a.wallet)} हैं।")
                     update("UPDATE customer_accounts SET wallet_balance = wallet_balance - ?, updated_at = now() WHERE outlet_id = ? AND customer_id = ?", p.amount, out, a.customerId)
-                    update("INSERT INTO wallet_txns(outlet_id, customer_id, type, amount, bill_id, created_by) VALUES (?, ?, 'SPEND', ?, ?, ?)", out, a.customerId, -p.amount, billId, c.staffId)
+                    update("INSERT INTO wallet_txns(outlet_id, customer_id, type, amount, bill_id, created_by) VALUES (?, ?, 'SPEND', ?, ?, ?)", out, a.customerId, -p.amount, billId, t.staffId)
                     accounts[a.customerId] = Account(a.customerId, a.name, a.isCredit, a.limit, a.outstanding, a.wallet - p.amount)
                 }
             }
             update("""INSERT INTO payments(outlet_id, bill_id, mode, amount, reference, customer_id, work_period_id, created_by, request_id, request_idx)
-                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", out, billId, p.mode, p.amount, p.reference.trim().take(60), p.customerId, wp, c.staffId, requestId, i)
+                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", out, billId, p.mode, p.amount, p.reference.trim().take(60), p.customerId, wp, t.staffId, requestId, i)
         }
 
         val j = JournalLines("BILL", billId.toString(), "Bill ${bill.label}")
@@ -257,17 +279,22 @@ class Billing(private val db: Db, private val devices: Devices, private val even
         j.cr(Accounts.SALES, bill.taxable).cr(Accounts.CGST, bill.cgst).cr(Accounts.SGST, bill.sgst).cr(Accounts.IGST, bill.igst).cr(Accounts.ROUND_OFF, bill.roundOff)
         postJournal(out, j)
 
-        moveStock(c, orderIds, billId, -1, bill.label)
+        moveStock(t, orderIds, billId, -1, bill.label)
         update("UPDATE bills SET status = 'PAID', settled_at = now(), customer_id = COALESCE(customer_id, ?) WHERE id = ?", payments.firstNotNullOfOrNull { it.customerId }, billId)
+        // a credit / wallet customer becomes the bill's customer (name and phone for the bill, its link and searches)
+        update("""UPDATE bills b SET customer_name = CASE WHEN b.customer_name = '' THEN c.name ELSE b.customer_name END,
+                                    customer_phone = CASE WHEN b.customer_phone = '' THEN c.phone ELSE b.customer_phone END,
+                                    customer_gstin = CASE WHEN b.customer_gstin = '' THEN c.gstin ELSE b.customer_gstin END
+                  FROM customers c WHERE b.id = ? AND c.id = b.customer_id""", billId)
         update("UPDATE orders SET status = 'SETTLED', version = version + 1, updated_at = now() WHERE id = ANY(?)", uuids(orderIds))
-        posAudit(c, "BILL_SETTLE", "bill", billId, "${bill.label} " + payments.joinToString { "${it.mode}:${Money.plain(it.amount)}" }, approver)
+        posAudit(t.actor, "BILL_SETTLE", "bill", billId, "${bill.label} " + payments.joinToString { "${it.mode}:${Money.plain(it.amount)}" }, approver)
         events.billPaid(this, out, billId)
         events.changed(this, out, "floor", "bills", "day")
     }
 
     /** Stock of tracked items on the bill's orders: out at payment ([sign] −1), back on void (+1). NC items count too. */
-    private fun Tx.moveStock(c: StaffCtx, orderIds: List<UUID>, billId: UUID, sign: Int, label: String) {
-        val out = c.dev.outletId
+    private fun Tx.moveStock(t: Till, orderIds: List<UUID>, billId: UUID, sign: Int, label: String) {
+        val out = t.outlet
         val used = query("""SELECT i.menu_item_id, SUM(i.qty) FROM order_items i JOIN menu_items m ON m.id = i.menu_item_id
                             WHERE i.order_id = ANY(?) AND i.status = 'ACTIVE' AND m.track_stock GROUP BY i.menu_item_id ORDER BY i.menu_item_id""", uuids(orderIds)) {
             it.getObject(1) as UUID to it.getLong(2)
@@ -277,7 +304,7 @@ class Billing(private val db: Db, private val devices: Devices, private val even
             update("""INSERT INTO outlet_item_settings(outlet_id, item_id, stock_qty) VALUES (?, ?, ?)
                       ON CONFLICT (outlet_id, item_id) DO UPDATE SET stock_qty = outlet_item_settings.stock_qty + EXCLUDED.stock_qty, updated_at = now()""", out, item, q)
             update("INSERT INTO stock_txns(outlet_id, item_id, type, qty, reason, ref_id, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                out, item, if (sign < 0) "SALE" else "SALE_REVERSAL", q, if (sign < 0) label else "Void $label", billId, c.staffId)
+                out, item, if (sign < 0) "SALE" else "SALE_REVERSAL", q, if (sign < 0) label else "Void $label", billId, t.staffId)
         }
     }
 
@@ -291,11 +318,28 @@ class Billing(private val db: Db, private val devices: Devices, private val even
         return db.tx(c.scope) {
             lockRequest(c.dev.outletId, requestId)
             one("SELECT bill_id FROM payments WHERE outlet_id = ? AND request_id = ? LIMIT 1", c.dev.outletId, requestId) { it.getObject(1) as UUID }?.let { return@tx it }
-            val billId = createIn(c, orderIds, discount, discountReason, discountApproval, print = false, expectedVersions)
-            settleIn(c, billId, payments, requestId, creditApproval)
+            val till = c.till()
+            val billId = createIn(till, orderIds, discount, discountReason, discountApproval, print = false, expectedVersions)
+            settleIn(till, billId, payments, requestId, creditApproval)
             events.billCreated(this, c.dev.outletId, billId, outletCfg(c.dev.outletId).autoPrintBill)
             billId
         }
+    }
+
+    /**
+     * Bills an online order and records the platform's payment (ONLINE) inside the caller's transaction: when it is
+     * marked ready, or when the platform says the rider has it. Nothing happens if the order is no longer open (billed
+     * by hand, or cancelled). Returns the new bill, or null.
+     */
+    internal fun Tx.settleOnline(t: Till, orderId: UUID, requestId: String): UUID? {
+        val o = orderOf(t.outlet, orderId, lock = true) ?: return null
+        if (o.status != "OPEN") return null
+        lockRequest(t.outlet, requestId)
+        val billId = createIn(t, listOf(orderId), null, "", null, print = false, emptyMap())
+        val total = one("SELECT total FROM bills WHERE id = ?", billId) { it.getLong(1) }!!
+        settleIn(t, billId, if (total > 0) listOf(PayIn("ONLINE", total, o.platformRef)) else emptyList(), requestId, null)
+        events.billCreated(this, t.outlet, billId, outletCfg(t.outlet).autoPrintBill)
+        return billId
     }
 
     // ---------------------------------------------------------------- void / reprint
@@ -332,7 +376,7 @@ class Billing(private val db: Db, private val devices: Devices, private val even
                         update("INSERT INTO wallet_txns(outlet_id, customer_id, type, amount, bill_id, note, created_by) VALUES (?, ?, 'REFUND', ?, ?, 'Bill void', ?)", out, cust, amount, billId, c.staffId)
                     }
                 }
-                moveStock(c, orderIds, billId, +1, bill.label)
+                moveStock(c.till(), orderIds, billId, +1, bill.label)
             }
             update("UPDATE bills SET status = 'VOID', void_reason = ?, void_by = ?, void_at = now() WHERE id = ?", reason.take(200), approver?.first ?: c.staffId, billId)
             val reopen = reopenOrder && !wasPaid

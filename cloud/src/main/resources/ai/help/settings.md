@@ -1,17 +1,11 @@
-# Bill, GST, printers and messages
-keywords: GST, GSTIN, tax rate, bill format, logo, footer, UPI QR, printer, KOT printer, bill copies, auto print, SMS, WhatsApp, message, parcel charge, delivery charge, service, average bill target, discount alert, backup, प्रिंटर, GST
+# Restaurant details, GST and billing settings
+keywords: GST, GSTIN, FSSAI, tax rate, inclusive, exclusive, bill format, bill prefix, UPI, UPI QR, parcel charge, delivery charge, service, discount limit, average bill target, discount alert, auto lock, wallet bonus, bill copies, auto print, time zone, GST, सेटिंग
 
-## Company, GST and bill
-More → Settings → Company, GST & bill: name, address, GSTIN, default tax rate, round-off, UPI ID and a UPI QR on the bill.
+## Restaurant & GST
+Website → Settings → Restaurant & GST (per outlet): name, address, phone, GSTIN, FSSAI number, state (for CGST+SGST or IGST), default GST rate, prices with or without GST, round-off, bill prefix and starting number, and the UPI ID for the QR on bills.
 
-## Charges and rules
-More → Settings → Billing rules & charges: parcel and delivery charges, cashier discount limit, auto-lock, wallet bonus, and the dashboard goals (average bill target and discount alert %).
+## Billing settings
+Website → Settings → Billing settings (per outlet): parcel and delivery charges, the cashier's discount limit, owner-only voids, bill and KOT copies and auto-print, auto-lock minutes, wallet top-up bonus, stop selling when stock runs out, offline billing on counters, and the dashboard goals (average bill target and discount alert %).
 
-## Printers
-More → Settings → Printers: add network or Bluetooth printers, pick the bill printer, and link kitchens to KOT printers. Bill and KOT copies and auto-print are in Billing rules & charges.
-
-## Messages
-More → Settings → Messages (SMS, WhatsApp, RCS): connect your own messaging account and choose which events send a message (bill, order ready, etc.). Customers who opt out are not messaged.
-
-## Backup
-More → Settings → Backup & restore. With the cloud on, data is also kept in the cloud.
+## Backups
+Data is kept in the Tellex cloud with regular backups; nothing needs to be backed up on the devices. Tellex can export a restaurant's data on request.

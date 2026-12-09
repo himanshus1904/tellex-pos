@@ -2,9 +2,13 @@ package com.tellex.cloud.ai
 
 import com.tellex.cloud.ApiError
 import com.tellex.cloud.Db
-import com.tellex.cloud.DeviceCtx
 import com.tellex.cloud.Me
-import com.tellex.cloud.RateLimiter
+import com.tellex.cloud.PosServices
+import com.tellex.cloud.Roles
+import com.tellex.cloud.Tenancy
+import com.tellex.cloud.pos.Who
+import com.tellex.pos.core.Perm
+import com.tellex.pos.core.TimeUtil
 import com.tellex.cloud.Scope
 import com.tellex.cloud.Tx
 import com.tellex.cloud.bad
@@ -59,6 +63,9 @@ class AiConfig(
                 model = e["TELLEX_AI_MODEL"]?.trim()?.takeIf { it.isNotEmpty() } ?: "gemini-3.8-flash",
                 fastModel = e["TELLEX_AI_MODEL_FAST"]?.trim()?.takeIf { it.isNotEmpty() } ?: "gemini-3.5-flash-lite",
                 supportWhatsapp = e["TELLEX_SUPPORT_WHATSAPP"].orEmpty().filter { it.isDigit() }.take(15),
+                // https only: the key travels with every request
+                baseUrl = e["TELLEX_AI_BASE_URL"]?.trim()?.trimEnd('/')?.takeIf { it.startsWith("https://") } ?: "https://generativelanguage.googleapis.com/v1beta",
+                timeoutMs = (e["TELLEX_AI_TIMEOUT_SECONDS"]?.trim()?.toLongOrNull() ?: 90L).coerceIn(15L, 300L) * 1000,
             )
         }
     }
@@ -67,88 +74,116 @@ class AiConfig(
 /**
  * The AI Assistant add-on: who may use it, its monthly allowance, conversation storage and the streamed answer.
  *
- * It is off unless BOTH the server has a model configured and Tellex has switched the "AI" add-on on for the outlet
- * (Admin → licence). The model only ever sees outlets that have the add-on and that the asker can see.
+ * It is off unless BOTH the server has a model configured and Tellex has switched the "AI" add-on on for the outlet.
+ * Who is asking always comes from the server's own session (a website account, or a staff member signed in on a
+ * registered device), never from the request. The model only ever sees outlets that have the add-on and that the
+ * asker can see.
  */
-class Ai(private val db: Db, val cfg: AiConfig, private val provider: LlmProvider?, private val tools: AiTools) {
+class Ai(private val db: Db, val cfg: AiConfig, private val provider: LlmProvider?, private val tools: AiTools, private val tenancy: Tenancy) {
     companion object {
         const val ADDON = "AI"
         const val PING_MS = 2_000L
-        private val IST: ZoneId = ZoneId.of("Asia/Kolkata")
+        /** Questions per person per minute (shared by every server). */
+        const val PER_MINUTE = 12
         private const val HISTORY = 12
         private val log = LoggerFactory.getLogger("ai")
 
-        fun build(db: Db, cfg: AiConfig, reports: com.tellex.cloud.Reports): Ai {
+        fun build(db: Db, cfg: AiConfig, pos: PosServices, tenancy: Tenancy): Ai {
             val provider: LlmProvider? = when {
                 !cfg.enabled -> null
                 cfg.provider == "gemini" -> GeminiProvider(cfg.apiKey, cfg.model, cfg.fastModel, cfg.baseUrl)
                 cfg.provider == "fake" -> FakeProvider { v -> FakeMove("This is a demo answer (no AI model is configured). You asked: " + (v.users.lastOrNull() ?: "").take(200)) }
                 else -> { log.error("unknown TELLEX_AI_PROVIDER ${cfg.provider}; the assistant is off"); null }
             }
-            return Ai(db, cfg, provider, AiTools(db, reports, HelpIndex.load()))
+            return Ai(db, cfg, provider, AiTools(db, pos, HelpIndex.load()), tenancy)
         }
     }
-
-    private val perAsker = RateLimiter(12, 60_000)
 
     /** Everything checked before the stream opens, so refusals are ordinary JSON errors with a status. */
     class Prepared(val ctx: AiCtx, val outlet: UUID, val owner: String, val conversationId: UUID?, val history: List<ChatMessage>, val message: String, val lang: String)
 
+    private class Row(val o: AiOutlet, val ai: Boolean)
+
     // ------------------------------------------------------------------ entry points
 
-    suspend fun preparePortal(me: Me, r: AiChatReq): Prepared {
+    /**
+     * The website. [r].outlet picks the outlets to read ("all" or one id); [r].focus is the outlet chosen at the top
+     * of the website, whose monthly allowance the question uses (if it has none left, or no add-on, another of the
+     * read outlets that has some is used).
+     */
+    suspend fun prepareWeb(me: Me, business: UUID, r: AiChatReq): Prepared {
         val message = checkMessage(r)
         available()
-        if (!perAsker.allow("acct:${me.id}")) throw tooMany()
-        val (outlets, roles) = db.tx(me.scope) {
-            val rows = query("""SELECT o.id, o.name, o.addons, m.role FROM outlet_members m JOIN outlets o ON o.id = m.outlet_id WHERE m.account_id = ? ORDER BY o.name""", me.id) {
-                Triple(AiOutlet(it.getObject(1) as UUID, it.getString(2)), hasAddon(it.getString(3)), it.getString(4))
-            }
-            rows to rows.associate { it.first.id to it.third }
+        val (role, rows) = db.tx(me.webScope) {
+            val (role, ids) = with(tenancy) { visibleOutlets(me, business) }
+            role to outletRows(ids)
         }
-        var allowed = outlets.filter { it.second }.map { it.first }
+        if (role == Roles.SUPPORT) throw ApiError(HttpStatusCode.Forbidden, "READ_ONLY", "Support access is read-only; the assistant uses the restaurant's allowance.")
         val pick = r.outlet.trim()
-        if (pick.isNotEmpty() && pick != "all") {
+        val read = if (pick.isEmpty() || pick == "all") rows.filter { it.ai } else {
             val id = runCatching { UUID.fromString(pick) }.getOrNull() ?: throw bad("Choose an outlet.")
-            val o = outlets.firstOrNull { it.first.id == id } ?: throw notFound("Outlet not found.")
-            if (!o.second) throw addonRequired()
-            allowed = listOf(o.first)
+            val o = rows.firstOrNull { it.o.id == id } ?: throw notFound("Outlet not found.")
+            if (!o.ai) throw addonRequired()
+            listOf(o)
         }
-        if (allowed.isEmpty()) throw addonRequired()
-        val outlet = allowed.first().id
-        checkAllowance(outlet)
+        if (read.isEmpty()) throw addonRequired()
+        if (!db.allow("ai:acct:${me.id}", PER_MINUTE, 60)) throw tooMany()
+        val focus = runCatching { UUID.fromString(r.focus.trim()) }.getOrNull()
+        val charge = chargeOutlet(read.map { it.o }, focus)
         val owner = "acct:${me.id}"
-        val (conv, history) = load(Scope(accountId = me.id), owner, r.conversationId)
-        val ctx = AiCtx(Scope(accountId = me.id), allowed, me.name.ifBlank { "Owner" }, roles[outlet]?.lowercase() ?: "owner", helpOnly = false,
-            surface = "owner portal (web)", context = clean(r.context))
-        return Prepared(ctx, outlet, owner, conv, history, message, lang(r.lang))
+        val (conv, history) = load(me.webScope, owner, r.conversationId)
+        val helpOnly = !Who.webHas(role, Perm.VIEW_REPORTS)
+        val ctx = AiCtx(me.webScope, business, read.map { it.o }, me.name.ifBlank { "Owner" }, role.lowercase(), helpOnly,
+            surface = "website", context = clean(r.context))
+        return Prepared(ctx, charge, owner, conv, history, message, lang(r.lang))
     }
 
-    suspend fun prepareDevice(d: DeviceCtx, r: AiChatReq): Prepared {
+    /** An app (counter or waiter): the staff member signed in on this registered device, for this device's outlet. */
+    suspend fun prepareStaff(who: Who.OnDevice, r: AiChatReq): Prepared {
         val message = checkMessage(r)
         available()
-        if (!d.current) throw ApiError(HttpStatusCode.Conflict, "DEVICE_REPLACED", "Another device is now the main device for this outlet.")
-        if (!perAsker.allow("dev:${d.deviceId}")) throw tooMany()
-        val o = db.tx(d.scope) { one("SELECT name, addons FROM outlets WHERE id = ?", d.outletId) { AiOutlet(d.outletId, it.getString(1)) to hasAddon(it.getString(2)) } } ?: throw notFound()
-        if (!o.second) throw addonRequired()
-        checkAllowance(d.outletId)
-        val owner = "dev:${d.deviceId}"
-        val (conv, history) = load(d.scope, owner, r.conversationId)
-        val staff = r.staff.filter { it.isLetterOrDigit() || it in " .'-" }.trim().take(40)
-        val helpOnly = "VIEW_REPORTS" !in r.perms
-        val ctx = AiCtx(d.scope, listOf(o.first), staff.ifBlank { "Staff" }, if (helpOnly) "staff" else "manager", helpOnly,
-            surface = r.context["surface"]?.take(30) ?: "restaurant tablet", context = clean(r.context))
-        return Prepared(ctx, d.outletId, owner, conv, history, message, lang(r.lang))
+        val row = db.tx(who.scope) { outletRows(listOf(who.outletId)) }.firstOrNull() ?: throw notFound()
+        if (!row.ai) throw addonRequired()
+        if (!db.allow("ai:staff:${who.staffId}", PER_MINUTE, 60)) throw tooMany()
+        checkAllowance(who.outletId)
+        val owner = "staff:${who.staffId}"
+        val (conv, history) = load(who.scope, owner, r.conversationId)
+        val helpOnly = !who.has(Perm.VIEW_REPORTS)
+        val ctx = AiCtx(who.scope, who.businessId, listOf(row.o), who.name.ifBlank { "Staff" }, who.c.role.name.lowercase(), helpOnly,
+            surface = r.context["surface"]?.take(30) ?: "Tellex app", context = clean(r.context))
+        return Prepared(ctx, who.outletId, owner, conv, history, message, lang(r.lang))
     }
 
+    /** A thumbs up or down on an answer, with an optional comment. Only the conversation's owner can rate it. */
     suspend fun feedback(scope: Scope, owner: String, r: AiFeedbackReq) {
         if (r.rating != 1 && r.rating != -1) throw bad("Rating must be 1 or -1.")
         val id = runCatching { UUID.fromString(r.messageId) }.getOrNull() ?: throw notFound()
+        val comment = r.comment.replace(Regex("[\\u0000-\\u001f]+"), " ").trim().take(500)
         val n = db.tx(scope) {
-            update("""UPDATE ai_messages SET rating = ? WHERE id = ? AND role = 'assistant'
-                      AND conversation_id IN (SELECT id FROM ai_conversations WHERE owner = ?)""", r.rating, id, owner)
+            update("""UPDATE ai_messages SET rating = ?, feedback = ? WHERE id = ? AND role = 'assistant'
+                      AND conversation_id IN (SELECT id FROM ai_conversations WHERE owner = ?)""", r.rating, comment, id, owner)
         }
         if (n == 0) throw notFound()
+    }
+
+    private fun Tx.outletRows(ids: List<UUID>): List<Row> = if (ids.isEmpty()) emptyList() else
+        query("SELECT id, name, timezone, addons FROM outlets WHERE id = ANY(?::uuid[]) ORDER BY created_at", AiTools.arr(ids)) {
+            val addons = it.getString("addons").orEmpty().split(',').map(String::trim).filter(String::isNotEmpty).toSet()
+            Row(AiOutlet(it.getObject("id") as UUID, it.getString("name"), TimeUtil.zoneOf(it.getString("timezone")), addons), ADDON in addons)
+        }
+
+    /** The outlet whose allowance a website question uses: the focus outlet if it can, else the one with most left. */
+    private suspend fun chargeOutlet(read: List<AiOutlet>, focus: UUID?): UUID {
+        val left = db.tx(Scope.SYSTEM) {
+            query("""SELECT o.id, o.ai_monthly_cap - COALESCE(u.messages, 0) FROM outlets o
+                     LEFT JOIN ai_usage u ON u.outlet_id = o.id AND u.month = ? WHERE o.id = ANY(?::uuid[])""", month(read.first().zone), AiTools.arr(read.map { it.id })) {
+                (it.getObject(1) as UUID) to it.getInt(2)
+            }.toMap()
+        }
+        if (focus != null && (left[focus] ?: 0) > 0) return focus
+        val best = read.maxByOrNull { left[it.id] ?: 0 } ?: throw addonRequired()
+        if ((left[best.id] ?: 0) <= 0) throw limitReached(read.first().zone)
+        return best.id
     }
 
     // ------------------------------------------------------------------ streaming
@@ -228,7 +263,7 @@ class Ai(private val db: Db, val cfg: AiConfig, private val provider: LlmProvide
     }
 
     private suspend fun finish(p: Prepared, conv: UUID, r: AgentResult?, error: Pair<String, String>?, u: Usage): UUID? {
-        val month = LocalDate.now(IST).withDayOfMonth(1)
+        val month = month(p.ctx.zone)
         db.tx(Scope.SYSTEM) {
             update("""INSERT INTO ai_usage(outlet_id, month, messages, tokens_in, tokens_out) VALUES (?, ?, 1, ?, ?)
                       ON CONFLICT (outlet_id, month) DO UPDATE SET messages = ai_usage.messages + 1, tokens_in = ai_usage.tokens_in + EXCLUDED.tokens_in,
@@ -245,19 +280,21 @@ class Ai(private val db: Db, val cfg: AiConfig, private val provider: LlmProvide
         }
     }
 
-    /** Deletes conversations untouched for 90 days. Runs from the cloud's background loop. */
-    suspend fun cleanup(): Int = db.tx(Scope.SYSTEM) { update("DELETE FROM ai_conversations WHERE updated_at < now() - interval '90 days'") }
+    /** Deletes conversations untouched for 90 days and old rate-limit windows. Runs from the cloud's background loop. */
+    suspend fun cleanup(): Int = db.tx(Scope.SYSTEM) {
+        update("DELETE FROM rate_hits WHERE window_start < now() - interval '1 day'")
+        update("DELETE FROM ai_conversations WHERE updated_at < now() - interval '90 days'")
+    }
 
+    /** One server at a time (a lease), every 6 hours. */
     fun start(scope: CoroutineScope) = scope.launch {
         while (true) {
-            runCatching { cleanup() }.onFailure { log.error("ai cleanup failed", it) }
+            runCatching { if (db.lease("ai-cleanup", 600)) cleanup() }.onFailure { log.error("ai cleanup failed", it) }
             delay(6 * 60 * 60_000L)
         }
     }
 
     // ------------------------------------------------------------------ checks
-
-    private fun hasAddon(addons: String?) = ADDON in addons.orEmpty().split(',').map { it.trim() }
 
     private fun checkMessage(r: AiChatReq): String {
         val m = r.message.trim()
@@ -269,14 +306,18 @@ class Ai(private val db: Db, val cfg: AiConfig, private val provider: LlmProvide
     private fun available() { if (!cfg.enabled || provider == null) throw off() }
 
     private suspend fun checkAllowance(outlet: UUID) {
-        val month = LocalDate.now(IST).withDayOfMonth(1)
-        val (used, cap) = db.tx(Scope.SYSTEM) {
-            (one("SELECT messages FROM ai_usage WHERE outlet_id = ? AND month = ?", outlet, month) { it.getInt(1) } ?: 0) to
-                (one("SELECT ai_monthly_cap FROM outlets WHERE id = ?", outlet) { it.getInt(1) } ?: 0)
+        val (zone, used, cap) = db.tx(Scope.SYSTEM) {
+            val (zone, cap) = one("SELECT timezone, ai_monthly_cap FROM outlets WHERE id = ?", outlet) { TimeUtil.zoneOf(it.getString(1)) to it.getInt(2) } ?: throw notFound()
+            Triple(zone, one("SELECT messages FROM ai_usage WHERE outlet_id = ? AND month = ?", outlet, month(zone)) { it.getInt(1) } ?: 0, cap)
         }
-        if (used >= cap) throw ApiError(HttpStatusCode.TooManyRequests, "AI_LIMIT",
-            "This month's AI Assistant allowance is used up. It renews on 1 ${month.plusMonths(1).month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH)}. Contact your Account Manager for more.")
+        if (used >= cap) throw limitReached(zone)
     }
+
+    /** The first day of this month where the outlet is: allowances renew on the 1st, local time. */
+    private fun month(zone: ZoneId): LocalDate = LocalDate.now(zone).withDayOfMonth(1)
+
+    private fun limitReached(zone: ZoneId) = ApiError(HttpStatusCode.TooManyRequests, "AI_LIMIT",
+        "This month's AI Assistant allowance is used up. It renews on 1 ${month(zone).plusMonths(1).month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH)}. Contact your Account Manager for more.")
 
     private fun clean(c: Map<String, String>): Map<String, String> =
         c.entries.filter { it.key.matches(Regex("^[a-zA-Z_]{1,20}$")) }.take(8).associate { it.key to it.value.replace(Regex("[\\r\\n]+"), " ").take(80) }

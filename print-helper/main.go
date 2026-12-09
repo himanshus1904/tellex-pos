@@ -1,0 +1,229 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// DefaultServer is the Tellex API address, set at build time (-ldflags "-X main.DefaultServer=https://api.example.in").
+var DefaultServer = ""
+
+// Config is kept in %APPDATA%\Tellex\print-helper.json. The device token is sealed for this Windows user (DPAPI).
+type Config struct {
+	Server      string `json:"server"`
+	DeviceID    string `json:"deviceId"`
+	Label       string `json:"label"`
+	Outlet      string `json:"outlet"`
+	TokenSealed string `json:"token"`
+}
+
+func configDir() string {
+	d, err := os.UserConfigDir()
+	if err != nil {
+		d = "."
+	}
+	return filepath.Join(d, "Tellex")
+}
+
+func configPath() string { return filepath.Join(configDir(), "print-helper.json") }
+
+func loadConfig() (*Config, string, error) {
+	b, err := os.ReadFile(configPath())
+	if err != nil {
+		return nil, "", err
+	}
+	var c Config
+	if err := json.Unmarshal(b, &c); err != nil {
+		return nil, "", fmt.Errorf("the settings file is damaged: register again (%w)", err)
+	}
+	sealed, err := base64.StdEncoding.DecodeString(c.TokenSealed)
+	if err != nil {
+		return nil, "", err
+	}
+	token, err := unseal(sealed)
+	if err != nil {
+		return nil, "", fmt.Errorf("the saved sign-in cannot be read on this Windows account: register again (%w)", err)
+	}
+	return &c, string(token), nil
+}
+
+func saveConfig(c *Config, token string) error {
+	sealed, err := seal([]byte(token))
+	if err != nil {
+		return err
+	}
+	c.TokenSealed = base64.StdEncoding.EncodeToString(sealed)
+	b, _ := json.MarshalIndent(c, "", "  ")
+	if err := os.MkdirAll(configDir(), 0o700); err != nil {
+		return err
+	}
+	tmp := configPath() + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, configPath())
+}
+
+const usage = `Tellex print helper %s
+
+Prints Tellex KOTs and bills on this computer's printers (USB and any printer installed in Windows).
+
+  tellex-print-helper                    run (registers first if needed)
+  tellex-print-helper -register CODE     register with the code from the website (Devices → Add → Print helper)
+  tellex-print-helper -printers          list this computer's printers
+  tellex-print-helper -test "Printer"    print a test slip on a printer
+  tellex-print-helper -startup on|off    start (or not) when this Windows user signs in
+  tellex-print-helper -status            show what it is connected to
+`
+
+func main() {
+	register := flag.String("register", "", "device code from the Tellex website")
+	server := flag.String("server", "", "Tellex server address (only if your Account Manager gives you one)")
+	printers := flag.Bool("printers", false, "list printers")
+	test := flag.String("test", "", "print a test slip on this printer")
+	startup := flag.String("startup", "", "on or off")
+	status := flag.Bool("status", false, "show status")
+	flag.Usage = func() { showConsole(); fmt.Fprintf(os.Stderr, usage, Version) }
+	flag.Parse()
+
+	spool := newSpooler()
+	switch {
+	case *printers:
+		showConsole()
+		names, err := spool.Printers()
+		exitOn(err)
+		for _, n := range names {
+			fmt.Println(n)
+		}
+		return
+	case *test != "":
+		showConsole()
+		exitOn(spool.PrintRaw(*test, "Tellex test", testSlip()))
+		fmt.Println("Sent to", *test)
+		return
+	case *startup != "":
+		showConsole()
+		exitOn(setStartup(*startup == "on"))
+		fmt.Println("Start with Windows:", *startup)
+		return
+	case *status:
+		showConsole()
+		c, _, err := loadConfig()
+		if err != nil {
+			fmt.Println("Not registered. Run: tellex-print-helper -register CODE")
+			return
+		}
+		fmt.Printf("Registered as %s for %s\nServer: %s\nSettings: %s\nLog: %s\n", c.Label, c.Outlet, c.Server, configPath(), logPath())
+		return
+	}
+
+	cfg, token, err := loadConfig()
+	if *register != "" || err != nil {
+		code := *register
+		if code == "" {
+			showConsole()
+			fmt.Printf("Tellex print helper %s\n\nIn the Tellex website open Devices → Add → Print helper, then type the 8-character code here.\nCode: ", Version)
+			line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+			code = strings.TrimSpace(line)
+		}
+		srv := firstNonEmpty(*server, DefaultServer)
+		if srv == "" {
+			showConsole()
+			exitOn(errors.New("no server address: run with -server https://<your Tellex API address>"))
+		}
+		host, _ := os.Hostname()
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		r, rerr := NewClient(srv, "").Register(ctx, code, host)
+		cancel()
+		if rerr != nil {
+			showConsole()
+			exitOn(fmt.Errorf("could not register: %w", rerr))
+		}
+		cfg = &Config{Server: firstNonEmpty(strings.TrimRight(r.Server, "/"), srv), DeviceID: r.DeviceID, Label: r.Label, Outlet: r.OutletName}
+		token = r.Token
+		exitOn(saveConfig(cfg, token))
+		if err := setStartup(true); err != nil {
+			fmt.Println("Could not set it to start with Windows:", err)
+		}
+		fmt.Printf("Registered as %s for %s. It now runs in the background and starts with Windows.\nIn the website, open Kitchens & printers and choose this computer's printers.\n", r.Label, r.OutletName)
+		hideConsole()
+	}
+
+	if !singleInstance() {
+		return // already running
+	}
+	logger := openLog()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	h := NewHelper(NewClient(cfg.Server, token), spool, logger)
+	h.OnServer = func(s string) { cfg.Server = s; _ = saveConfig(cfg, token) }
+	logger.Printf("Tellex print helper %s starting (%s)", Version, cfg.Label)
+	if err := h.Run(ctx); err != nil {
+		logger.Print(err)
+		if errors.Is(err, ErrRevoked) {
+			_ = os.Remove(configPath())
+			_ = setStartup(false)
+			alert("Tellex print helper", "This print helper was removed in the Tellex website. Run it again and type a new code to register it.")
+		}
+		os.Exit(1)
+	}
+}
+
+func firstNonEmpty(s ...string) string {
+	for _, x := range s {
+		if strings.TrimSpace(x) != "" {
+			return strings.TrimSpace(x)
+		}
+	}
+	return ""
+}
+
+func exitOn(err error) {
+	if err == nil {
+		return
+	}
+	fmt.Fprintln(os.Stderr, "Error:", err)
+	pause()
+	os.Exit(1)
+}
+
+func logPath() string { return filepath.Join(configDir(), "print-helper.log") }
+
+// openLog writes to print-helper.log next to the settings, starting afresh when it passes 2 MB.
+func openLog() *log.Logger {
+	_ = os.MkdirAll(configDir(), 0o700)
+	if st, err := os.Stat(logPath()); err == nil && st.Size() > 2<<20 {
+		_ = os.Rename(logPath(), logPath()+".old")
+	}
+	f, err := os.OpenFile(logPath(), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	var w io.Writer = os.Stderr
+	if err == nil {
+		w = f
+	}
+	return log.New(w, "", log.LstdFlags)
+}
+
+// testSlip is a small ESC/POS slip: initialise, centred bold title, a line, feed and cut.
+func testSlip() []byte {
+	var b []byte
+	b = append(b, 0x1B, 0x40)       // initialise
+	b = append(b, 0x1B, 0x61, 0x01) // centre
+	b = append(b, 0x1B, 0x45, 0x01) // bold
+	b = append(b, []byte("Tellex print helper\n")...)
+	b = append(b, 0x1B, 0x45, 0x00)
+	b = append(b, []byte("This printer works.\n"+time.Now().Format("02 Jan 2006 15:04")+"\n\n\n\n")...)
+	b = append(b, 0x1D, 0x56, 0x42, 0x00) // feed and cut
+	return b
+}

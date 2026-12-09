@@ -187,6 +187,10 @@ class Customers(private val db: Db, private val devices: Devices, private val ev
                         (if (!c.active) " inactive" else ""))
                 c.id
             }
+            // the business-wide STOP list follows what the customer told staff; a STOP reply earlier is kept unless they agree again
+            if (c.optOut) update("INSERT INTO msg_blocked(business_id, phone, source) VALUES (?, ?, 'staff') ON CONFLICT DO NOTHING", who.businessId, c.phone)
+            else if (c.consent) update("DELETE FROM msg_blocked WHERE business_id = ? AND phone = ?", who.businessId, c.phone)
+            else update("UPDATE customers SET msg_opt_out = true WHERE id = ? AND EXISTS (SELECT 1 FROM msg_blocked b WHERE b.business_id = ? AND b.phone = ?)", id, who.businessId, c.phone)
             events.changed(this, who.outletId, "customers")
             id
         }

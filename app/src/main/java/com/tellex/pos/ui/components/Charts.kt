@@ -38,7 +38,7 @@ import androidx.compose.ui.unit.dp
 import com.tellex.pos.ui.theme.TxColors
 
 /**
- * Small Canvas charts for the dashboard. They mirror assets/web/charts.js so the tablet, the PC
+ * Small Canvas charts for the dashboard. They mirror the website's charts (web/src/ui/charts.tsx) so the app, the PC
  * page and the owner portal look alike: colour follows the entity (cash is always series 1),
  * never its rank, and every chart carries a text description for screen readers.
  */

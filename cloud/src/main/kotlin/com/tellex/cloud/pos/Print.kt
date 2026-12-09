@@ -16,6 +16,7 @@ import com.tellex.cloud.pos.Docs.kot
 import com.tellex.cloud.pos.Docs.receipt
 import com.tellex.cloud.pos.Docs.voucher
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
 import java.util.Base64
 import java.util.UUID
 
@@ -106,6 +107,19 @@ class PrintJobs(private val db: Db) {
             if (ok) "PRINTED" else "FAILED", if (ok) "" else error.trim().take(200).ifEmpty { "Printer did not respond." }, ok, jobId, dev.outletId, dev.id)
         if (n > 0) notify(dev.outletId, "print")
         Unit
+    }
+
+    /**
+     * The print helper's list of printers installed on its computer, shown in the website when a Windows printer is set
+     * up. Names are kept as Windows gives them (they are only ever passed back to Windows, never shown unescaped).
+     */
+    suspend fun reportPrinters(dev: Dev, names: List<String>) {
+        if (dev.kind != "PRINTER") throw denied("Only the print helper reports its printers.")
+        val clean = names.asSequence().map { it.trim() }.filter { it.isNotEmpty() && it.length <= 120 && it.none(Char::isISOControl) }.distinct().take(50).toList()
+        db.tx(dev.scope) {
+            update("UPDATE devices SET local_printers = ?, station_seen_at = now() WHERE id = ?",
+                Tx.Json(json.encodeToString<List<String>>(clean)), dev.id)
+        }
     }
 
     // ---------------------------------------------------------------- the people who sent it

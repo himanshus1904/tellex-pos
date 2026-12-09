@@ -8,6 +8,7 @@ import kotlinx.serialization.UseSerializers
 import com.tellex.cloud.Db
 import com.tellex.cloud.Devices
 import com.tellex.cloud.Tx
+import com.tellex.cloud.queueItemToggle
 import com.tellex.cloud.uuid
 import com.tellex.pos.core.Bps
 import com.tellex.pos.core.Csv
@@ -320,6 +321,8 @@ class Setup(private val db: Db, private val devices: Devices, private val events
         update("""INSERT INTO outlet_item_settings(outlet_id, item_id, available) VALUES (?, ?, ?)
                   ON CONFLICT (outlet_id, item_id) DO UPDATE SET available = EXCLUDED.available, updated_at = now()""", who.outletId, itemId, available)
         posAudit(who, if (available) "ITEM_IN_STOCK" else "ITEM_OUT_OF_STOCK", "menu_item", itemId)
+        // the same switch turns the item on or off on Zomato / Swiggy
+        queueItemToggle(who.outletId, listOf(itemId), available, who.name)
         events.changed(this, who.outletId, "menu")
     }
 

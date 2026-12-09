@@ -34,6 +34,8 @@ export interface Staff {
 export interface DeviceRow {
   id: Id; kind: string; label: string; name: string; platform: string; appVersion: string
   registeredAt: number; lastSeen: number | null; active: boolean; pendingOffline: number
+  /** Print helper: printers installed on its computer. */
+  printers?: string[]
 }
 export interface DeviceCode { code: string; appLink: string; webLink: string; expiresAt: number; kind: string }
 export interface DeviceRegisterRes {
@@ -183,3 +185,105 @@ export interface AdminBusiness {
 }
 export interface PlatformAdmin { phone: string; name: string; fromServer: boolean }
 export interface PlatformSettings { signupEnabled: boolean; trialDays: number }
+
+// ---- sales dashboard (same shape on the website, the counter and the AI assistant)
+export interface DashSlice { key: string; label: string; amount: number; count: number }
+export interface DashHour { hour: number; sales: number; bills: number; peak: boolean }
+export interface DashItem { name: string; qty: number; amount: number }
+export interface DashCancel { at: number; item: string; qty: number; value: number; reason: string; by: string; table: string }
+export interface DashPeriod { id: string; label: string; from: number; to: number | null }
+export interface Dashboard {
+  outlet: string; periodId: string; periodLabel: string; from: number; to: number; updatedAt: number
+  dayOpen: boolean; openedAt: number | null; openedBy: string
+  net: number; gross: number; bills: number; compareNet?: number | null; compareLabel: string; avg: number; avgTarget: number
+  runningOrders: number; runningValue: number; tablesBusy: number; tablesTotal: number
+  discount: number; discountPctBps: number; discountCapBps: number; cancelledItems: number; cancelledValue: number; voids: number; voidValue: number
+  tax: number; netAfterTax: number; gstSlabLabel: string; byMode: DashSlice[]
+  cashKnown: boolean; openingCash: number; cashSales: number; cashOut: number; otherCash: number; expectedCash: number
+  hourly: DashHour[]; topItems: DashItem[]; cancelLog: DashCancel[]; channelMix: DashSlice[]; periods: DashPeriod[]
+}
+
+// ---- reports
+export interface ReportInfo { type: string; group: string; groupLabel: string; label: string; labelHi: string; cashier: boolean }
+export interface ReportCol { title: string; type: 'TEXT' | 'MONEY' | 'NUMBER'; weight: number }
+export interface ReportTable {
+  type: string; title: string; cols: ReportCol[]; rows: string[][]; totals: string[] | null; note: string; truncated: boolean
+  outlets: string; from: number; to: number
+}
+
+// ---------------------------------------------------------------- Zomato / Swiggy
+
+export interface AggOption { ref: string; name: string; price: number }
+export interface AggItem { ref: string; name: string; qty: number; unitPrice: number; options: AggOption[]; note: string }
+export interface AggOrder {
+  id: number; platform: string; externalId: string; state: string
+  customerName: string; customerPhone: string; address: string; note: string; items: AggItem[]
+  subtotal: number; discount: number; platformDiscount: number; packaging: number; delivery: number; taxes: number; total: number; paymentMode: string
+  receivedAt: number; acceptBy: number | null; prepMinutes: number; actedBy: string
+  riderName: string; riderPhone: string; riderStatus: string; cancelReason: string; updatedAt: number
+  issue: string; orderId: string; orderNo: number; billId: string; billLabel: string
+}
+export interface OnlineBoard {
+  connected: boolean; enabled: boolean; autoAccept: boolean; prepMinutes: number; storeOpen: Record<string, boolean>
+  status: string; statusMsg: string; orders: AggOrder[]
+}
+export interface ChannelRes {
+  provider: string; apiBase: string; username: string; hasSecret: boolean; storeRef: string; autoAccept: boolean
+  autoAcceptSecs: number; escalateSecs: number; prepMinutes: number; enabled: boolean; status: string; statusMsg: string
+  webhookUrl: string; webhookToken: string | null; storeOpen: Record<string, boolean>; menuPushedAt: number | null; checkedAt: number | null
+}
+export interface AggEvent { at: number; kind: string; actor: string; details: string }
+export interface AggCall { id: number; orderId: number | null; action: string; status: string; attempts: number; lastError: string; createdAt: number; doneAt: number | null; actor: string }
+export interface OnlineDetail { order: AggOrder; events: AggEvent[]; calls: AggCall[]; raw: string }
+export interface CheckRes { ok: boolean; message: string }
+export interface HeaderKV { name: string; value: string }
+export interface HttpProfile {
+  method: 'GET' | 'POST'; url: string; headers: HeaderKV[]; bodyType: 'NONE' | 'FORM' | 'JSON' | 'TEXT'; body: string
+  phoneFormat: 'TEN_DIGIT' | 'WITH_91' | 'PLUS_91'; successContains: string; failureContains: string; messageIdField: string; balanceUrl: string; balanceField: string
+}
+export interface MsgConnection {
+  channel: string; enabled: boolean; profile: HttpProfile; hasKey: boolean; userName: string; senderId: string; entityId: string; requireOptIn: boolean
+  status: string; statusMsg: string; checkedAt: number | null; lastOkAt: number | null; balanceText: string
+}
+export interface MsgEventCfg {
+  event: string; label: string; labelHi: string; vars: string[]; toOwner: boolean; ttlMinutes: number; defaultText: string
+  enabled: boolean; channels: string[]; delayMinutes: number; toPhone: string
+}
+export interface MsgTemplate { event: string; channel: string; templateId: string; text: string; params: string; language: string }
+export interface MsgSetup {
+  connections: MsgConnection[]; events: MsgEventCfg[]; templates: MsgTemplate[]; placeholders: string[]
+  inboundReady: boolean; deliveryUrl: string; stopUrl: string; last7Days: { status: string; n: number }[]
+}
+export interface MsgLogRow {
+  id: number; event: string; to: string; channel: string; status: string; attempts: number; lastError: string
+  createdAt: number; sentAt: number | null; delivery: string; deliveredAt: number | null; text: string
+}
+
+// ---- Zomato / Swiggy payouts
+export interface CycleCfg { platform: string; type: string; windowStartDay: number; payoutDay: number; everyNDays: number; anchor: string; skipSunday: boolean; saved: boolean }
+export interface RateCard {
+  id: Id | null; platform: string; effectiveFrom: string; commissionBps: number; commissionBase: string; commissionOnPackaging: boolean
+  paymentFeeBps: number; fixedFeePerOrder: number; gstOnFeesBps: number; tdsBps: number; tcsBps: number; platformPaysGst: boolean
+  tolerancePerOrder: number; tolerancePerPayout: number
+}
+export interface PayoutSetup { cycles: CycleCfg[]; rateCards: RateCard[]; today: string }
+export interface ExpectedAmts { commission: number; paymentFee: number; fixedFee: number; gstOnFees: number; tds: number; tcs: number; gstByPlatform: number; net: number }
+export interface PayoutReceipt {
+  id: Id; platform: string; windowStart: string; windowEnd: string; receivedOn: string; received: number; commission: number; fees: number
+  gstOnFees: number; tds: number; tcs: number; gstByPlatform: number; other: number; cleared: number; utr: string; note: string
+  expectedAtRecord: number; voided: boolean; voidReason: string; by: string; createdAt: number
+}
+export interface SettleCycle {
+  platform: string; start: string; end: string; due: string; status: string; delivered: number; cancelled: number; gross: number
+  expected: ExpectedAmts; ratesMissing: boolean; received: number; cleared: number; tolerance: number; receipts: PayoutReceipt[]
+}
+export interface CycleOrder { billId: Id; label: string; at: number; status: string; platformRef: string; total: number; expected: ExpectedAmts | null }
+export interface ReconSummary {
+  platform: string; sheet: string; from: string | null; to: string | null; lines: number; delivered: number; cancelled: number; matched: number
+  partialIds: number; orderTotal: number; commission: number; paymentFee: number; gstOnFees: number; tds: number; tcs: number; gstByPlatform: number
+  other: number; net: number; expectedDeductions: number; actualDeductions: number; received: number | null; difference: number | null
+  issues: Record<string, number>; columns: Record<string, string[]>; warnings: string[]
+}
+export interface PayoutFile { id: number; platform: string; fileName: string; uploadedAt: number; from: string | null; to: string | null; lineCount: number; summary: ReconSummary | null; duplicate: boolean }
+export interface ReconIssue { id: number; category: string; orderRef: string; billLabel: string; expected: number; actual: number; details: string; status: string; note: string; updatedAt: number }
+export interface PayoutFileDetail { file: PayoutFile; issues: ReconIssue[] }

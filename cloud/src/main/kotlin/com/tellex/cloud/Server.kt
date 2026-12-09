@@ -11,7 +11,6 @@ import io.ktor.server.application.call
 import io.ktor.server.cio.CIO
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.request.header
-import io.ktor.server.request.uri
 import io.ktor.server.response.header
 import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondText
@@ -19,83 +18,40 @@ import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.put
+import io.ktor.server.routing.route
+import io.ktor.server.request.httpMethod
 import io.ktor.server.response.respond
 import io.ktor.server.routing.routing
 import io.ktor.server.websocket.WebSockets
 import kotlinx.serialization.Serializable
 import org.slf4j.LoggerFactory
-import java.time.LocalDate
 import java.util.UUID
 
-@Serializable class AdminOutlet(val id: String, val name: String, val ownerPhone: String, val createdAt: Long, val device: String?, val deviceCode: String?,
-    val lastSeen: Long?, val lastPush: Long?, val rows: Long, val plan: String, val planExpires: String?, val hasKey: Boolean, val addons: String, val note: String,
-    val aiCap: Int = 0, val aiUsed: Int = 0)
-/** [licenseKey] null or blank keeps the current key. */
-@Serializable class LicenseReq(val plan: String = "", val planExpires: String? = null, val licenseKey: String? = null, val addons: String = "", val note: String = "",
-    /** AI Assistant questions per month for this outlet; null keeps the current allowance. */
-    val aiMonthlyCap: Int? = null)
-
 @Serializable class RenameReq(val name: String)
-
-class Admin(private val db: Db) {
-    suspend fun outlets(me: Me): List<AdminOutlet> {
-        if (!me.admin) throw denied()
-        return db.tx(Scope.SYSTEM) {
-            query("""SELECT o.id, o.name, o.created_at, a.phone, d.name AS dname, d.device_code, d.last_seen, c.last_push_at, COALESCE(c.rows_total, 0) AS rows,
-                            o.plan, o.plan_expires, o.license_key <> '' AS has_key, o.addons, o.note, o.ai_monthly_cap,
-                            COALESCE((SELECT u.messages FROM ai_usage u WHERE u.outlet_id = o.id AND u.month = date_trunc('month', now() AT TIME ZONE 'Asia/Kolkata')::date), 0) AS ai_used
-                     FROM outlets o JOIN accounts a ON a.id = o.created_by LEFT JOIN devices d ON d.id = o.main_device LEFT JOIN sync_cursors c ON c.device_id = o.main_device
-                     ORDER BY o.created_at DESC LIMIT 2000""") {
-                AdminOutlet(it.uuid("id").toString(), it.getString("name"), it.getString("phone"), it.getTimestamp("created_at").time, it.getString("dname"), it.getString("device_code"),
-                    it.getTimestamp("last_seen")?.time, it.getTimestamp("last_push_at")?.time, it.getLong("rows"), it.getString("plan"), it.getDate("plan_expires")?.toString(),
-                    it.getBoolean("has_key"), it.getString("addons"), it.getString("note"), it.getInt("ai_monthly_cap"), it.getInt("ai_used"))
-            }
-        }
-    }
-
-    /** Tellex sets an outlet's plan and pastes the activation key made for its device; the device picks the key up by itself. */
-    suspend fun setLicense(me: Me, outlet: UUID, r: LicenseReq, ip: String) {
-        if (!me.admin) throw denied()
-        val expires = r.planExpires?.takeIf { it.isNotBlank() }?.let { runCatching { LocalDate.parse(it) }.getOrNull() ?: throw bad("Date must be YYYY-MM-DD.") }
-        val key = r.licenseKey?.trim().orEmpty()
-        if (key.isNotEmpty() && !key.startsWith("TLX1-")) throw bad("That is not a Tellex activation key.")
-        val addons = r.addons.split(',').map { it.trim().uppercase() }.filter { it.isNotEmpty() }
-        if (addons.any { !Regex("^[A-Z_]{2,20}$").matches(it) }) throw bad("Add-ons are words like RECON, separated by commas.")
-        if (r.aiMonthlyCap != null && r.aiMonthlyCap !in 0..100_000) throw bad("AI questions per month must be 0 to 1,00,000.")
-        db.tx(Scope.SYSTEM) {
-            r.aiMonthlyCap?.let { update("UPDATE outlets SET ai_monthly_cap = ? WHERE id = ?", it, outlet) }
-            if (update("UPDATE outlets SET plan = ?, plan_expires = ?, license_key = CASE WHEN ? = '' THEN license_key ELSE ? END, addons = ?, note = ? WHERE id = ?", r.plan.take(30), expires, key.take(400), key.take(400), addons.joinToString(","), r.note.take(500), outlet) == 0) throw notFound()
-            audit(me.id, outlet, "LICENSE_SET", "plan=${r.plan.take(30)} expires=$expires key=${key.isNotEmpty()} addons=${addons.joinToString(",")}" + (r.aiMonthlyCap?.let { " aiCap=$it" } ?: ""), ip)
-        }
-    }
-}
 
 /** [aiProvider] replaces the configured model (tests use a scripted one). */
 class CloudApp(val cfg: CloudConfig, aiProvider: com.tellex.cloud.ai.LlmProvider? = null, aiConfig: com.tellex.cloud.ai.AiConfig? = null) {
     val db = Db(cfg)
     val auth = Auth(db, cfg)
-    val outlets = Outlets(db, auth)
-    val reports = Reports(db, outlets)
-    val admin = Admin(db)
     val billPage = BillPage(db)
     val jobs = Jobs(db, cfg)
-    val online = Online(db, cfg, outlets) { outlet, kind -> jobs.alert(outlet, kind) }
-    val recon = Recon(db, outlets)
     val tenancy = Tenancy(db, cfg)
     val devices = Devices(db, cfg, tenancy)
     val live = LiveHub().also { hub -> devices.onRevoke = { hub.closeDevice(it) } }
-    val pos = PosServices(db, devices)
+    val messages = Messages(db, cfg) { outlet, kind -> jobs.alert(outlet, kind) }
+    val pos = PosServices(db, devices, messages, cfg.publicUrl)
+    val recon = Recon(db, pos.settlements)
+    val online = Online(db, cfg, pos, devices) { outlet, kind -> jobs.alert(outlet, kind) }
     val ai: com.tellex.cloud.ai.Ai = if (aiProvider != null)
         com.tellex.cloud.ai.Ai(db, aiConfig ?: com.tellex.cloud.ai.AiConfig(enabled = true, provider = aiProvider.name), aiProvider,
-            com.tellex.cloud.ai.AiTools(db, reports, com.tellex.cloud.ai.HelpIndex.load()))
-    else com.tellex.cloud.ai.Ai.build(db, aiConfig ?: com.tellex.cloud.ai.AiConfig.fromEnv(dev = cfg.dev), reports)
+            com.tellex.cloud.ai.AiTools(db, pos, com.tellex.cloud.ai.HelpIndex.load()), tenancy)
+    else com.tellex.cloud.ai.Ai.build(db, aiConfig ?: com.tellex.cloud.ai.AiConfig.fromEnv(dev = cfg.dev), pos, tenancy)
     val trustProxy = System.getenv("TELLEX_TRUST_PROXY") == "1"
     val otpLimiter = RateLimiter(20, 60_000)
     val apiLimiter = RateLimiter(600, 60_000)
 }
 
 internal fun ApplicationCall.uuidParam(name: String): UUID = runCatching { UUID.fromString(parameters[name]) }.getOrNull() ?: throw notFound()
-private fun ApplicationCall.longParam(name: String, def: Long): Long = request.queryParameters[name]?.toLongOrNull() ?: def
 
 /** Session cookie for the browser POS (API and website are on the same site, so SameSite=Strict still works). */
 private fun ApplicationCall.setCookie(name: String, value: String, maxAgeSeconds: Long?) {
@@ -157,31 +113,8 @@ fun Application.tellex(app: CloudApp) {
             call.limited { app.auth.logout(call); call.response.header("Set-Cookie", "${Auth.COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict"); Unit }
         }
 
-        // ---- account
-        get("/v1/me") { call.limited { app.outlets.me(app.auth.me(call)).toJson() } }
-        post("/v1/outlets") { call.limited { app.outlets.create(app.auth.me(call), call.receiveJson(4096), call.ip(app.trustProxy)).toJson() } }
-        get("/v1/outlets/{id}/members") { call.limited { app.outlets.members(app.auth.me(call), call.uuidParam("id")).toJson() } }
-        post("/v1/outlets/{id}/members") { call.limited { app.outlets.addMember(app.auth.me(call), call.uuidParam("id"), call.receiveJson(4096), call.ip(app.trustProxy)) } }
-        delete("/v1/outlets/{id}/members/{phone}") { call.limited { app.outlets.removeMember(app.auth.me(call), call.uuidParam("id"), call.parameters["phone"].orEmpty(), call.ip(app.trustProxy)) } }
-        get("/v1/outlets/{id}/devices") { call.limited { app.outlets.devices(app.auth.me(call), call.uuidParam("id")).toJson() } }
-        delete("/v1/outlets/{id}/devices/{device}") { call.limited { app.outlets.revokeDevice(app.auth.me(call), call.uuidParam("id"), call.uuidParam("device"), call.ip(app.trustProxy)) } }
-        post("/v1/outlets/{id}/devices") {
-            call.limited {
-                try { app.outlets.register(app.auth.me(call), call.uuidParam("id"), call.receiveJson(4096), call.ip(app.trustProxy)).toJson() }
-                catch (e: Outlets.HasDevice) {
-                    throw ApiError(HttpStatusCode.Conflict, "HAS_DEVICE", "${e.name.ifBlank { "Another device" }} is already the main device for this outlet.")
-                }
-            }
-        }
-
-        // ---- main device
-        get("/v1/device/hello") { call.limited { app.outlets.hello(app.outlets.device(call, call.ip(app.trustProxy))).toJson() } }
-        post("/v1/sync/push") { call.limited { app.outlets.push(app.outlets.device(call, call.ip(app.trustProxy)), call.receiveJson(16L * 1024 * 1024)).toJson() } }
-        post("/v1/sync/snapshot/start") { call.limited { app.outlets.snapshotStart(app.outlets.device(call, call.ip(app.trustProxy)), call.receiveJson(4096)).toJson() } }
-        post("/v1/sync/snapshot/finish") { call.limited { app.outlets.snapshotFinish(app.outlets.device(call, call.ip(app.trustProxy)), call.receiveJson(4096)).toJson() } }
-        get("/v1/sync/rows") { call.limited { app.outlets.rows(app.outlets.device(call, call.ip(app.trustProxy)), call.request.queryParameters["after"], call.longParam("limit", 500).toInt()).toJson() } }
-        get("/v1/sync/changes") { call.limited { app.outlets.changes(app.outlets.device(call, call.ip(app.trustProxy)), call.longParam("after", 0)).toJson() } }
-        post("/v1/sync/changes/ack") { call.limited { app.outlets.ack(app.outlets.device(call, call.ip(app.trustProxy)), call.receiveJson(4096)) } }
+        // ---- account (the website reads its businesses from /v1/businesses)
+        get("/v1/me") { call.limited { val me = app.auth.me(call); MeRes(AccountDto(me.id.toString(), me.phone, me.name, me.admin), emptyList()).toJson() } }
 
         // ---- Zomato / Swiggy: integrator webhook (token in X-Tellex-Token header or ?token=)
         post("/v1/hooks/{provider}/{outlet}") {
@@ -191,87 +124,35 @@ fun Application.tellex(app: CloudApp) {
                 Unit
             }
         }
-        get("/v1/device/orders") {
-            call.limited {
-                app.online.longPoll(app.outlets.device(call, call.ip(app.trustProxy)), call.request.queryParameters["cursor"].orEmpty(),
-                    call.request.queryParameters["wait"]?.toIntOrNull() ?: 0).toJson()
+        // ---- SMS / WhatsApp provider: delivery reports and STOP replies (token in ?t= or X-Tellex-Token; GET or POST, form or JSON)
+        route("/v1/hooks/msg/{outlet}/{kind}") {
+            suspend fun ApplicationCall.msgHook() = handle {
+                val outlet = uuidParam("outlet")
+                if (!app.db.allow("msghook:$outlet", 600, 60)) throw ApiError(HttpStatusCode.TooManyRequests, "TOO_MANY", "Too many requests.")
+                val token = request.header("X-Tellex-Token") ?: request.queryParameters["t"].orEmpty()
+                val fields = HashMap<String, String>()
+                request.queryParameters.entries().forEach { (k, v) -> if (k != "t") v.firstOrNull()?.let { fields[k] = it.take(500) } }
+                val ct = request.header("Content-Type").orEmpty()
+                val text = if (request.httpMethod == io.ktor.http.HttpMethod.Post) body(256 * 1024) else ""
+                if (ct.startsWith("application/x-www-form-urlencoded"))
+                    io.ktor.http.parseQueryString(text).entries().forEach { (k, v) -> v.firstOrNull()?.let { fields[k] = it.take(500) } }
+                val n = app.messages.inbound(outlet, parameters["kind"].orEmpty(), token, fields, if (ct.startsWith("application/x-www-form-urlencoded")) "" else text)
+                mapOf("ok" to "true", "applied" to n.toString()).toJson()
             }
+            get { call.msgHook() }
+            post { call.msgHook() }
         }
-        post("/v1/device/orders/ack") { call.limited { app.online.ack(app.outlets.device(call, call.ip(app.trustProxy)), call.receiveJson<com.tellex.pos.cloudproto.AggAckReq>(16_384).ids) } }
-        post("/v1/device/orders/{id}/action") {
-            call.limited {
-                val d = app.outlets.device(call, call.ip(app.trustProxy))
-                if (!d.current) throw ApiError(HttpStatusCode.Conflict, "DEVICE_REPLACED", "Another device is now the main device for this outlet.")
-                val r = call.receiveJson<com.tellex.pos.cloudproto.AggActionReq>(8192)
-                app.online.act(d.scope, d.outletId, call.parameters["id"]?.toLongOrNull() ?: throw notFound(), r, r.actor.ifBlank { "Restaurant" }).toJson()
-            }
-        }
-        post("/v1/device/store") { call.limited { val d = app.outlets.device(call, call.ip(app.trustProxy)); val r = call.receiveJson<com.tellex.pos.cloudproto.StoreToggleReq>(4096); app.online.toggleStore(d.scope, d.outletId, r, r.actor) } }
-        post("/v1/device/items") { call.limited { val d = app.outlets.device(call, call.ip(app.trustProxy)); val r = call.receiveJson<com.tellex.pos.cloudproto.ItemToggleReq>(65_536); app.online.toggleItems(d.scope, d.outletId, r, r.actor) } }
-        post("/v1/device/menu") { call.limited { val d = app.outlets.device(call, call.ip(app.trustProxy)); "{\"items\":${app.online.pushMenu(d.scope, d.outletId, call.receiveJson<com.tellex.pos.cloudproto.StoreToggleReq>(4096).actor)}}" } }
-        post("/v1/outlets/{id}/menu-push") {
-            call.limited {
-                val me = app.auth.me(call); val outlet = call.uuidParam("id")
-                if (app.db.tx(me.scope) { with(app.outlets) { role(me, outlet) } } != "OWNER") throw denied("Only the owner can send the menu.")
-                "{\"items\":${app.online.pushMenu(me.scope, outlet, me.name.ifBlank { "owner" } + " (owner app)")}}"
-            }
-        }
-        get("/v1/outlets/{id}/channel") { call.limited { app.online.channel(app.auth.me(call), call.uuidParam("id"))?.toJson() ?: "null" } }
-        post("/v1/outlets/{id}/channel") { call.limited { app.online.saveChannel(app.auth.me(call), call.uuidParam("id"), call.receiveJson(8192), call.ip(app.trustProxy)).toJson() } }
-        get("/v1/outlets/{id}/online-orders") { call.limited { app.online.portalOrders(app.auth.me(call), call.uuidParam("id")).toJson() } }
-        post("/v1/outlets/{id}/online-orders/{oid}/action") {
-            call.limited {
-                val me = app.auth.me(call); val outlet = call.uuidParam("id")
-                val role = app.db.tx(me.scope) { with(app.outlets) { role(me, outlet) } }
-                if (role == "ACCOUNTANT") throw denied("Accountants cannot accept or reject orders.")
-                app.online.act(me.scope, outlet, call.parameters["oid"]?.toLongOrNull() ?: throw notFound(), call.receiveJson(8192), "${me.name.ifBlank { Phone.mask(me.phone) }} (owner app)").toJson()
-            }
-        }
-
-        // ---- payout reconciliation (add-on). The file is the raw request body.
-        post("/v1/outlets/{id}/payout-files") {
-            call.limited {
-                val me = app.auth.me(call)
-                app.recon.upload(me, call.uuidParam("id"), call.request.queryParameters["platform"].orEmpty(), call.request.queryParameters["name"].orEmpty(),
-                    call.bodyBytes(Recon.MAX_BYTES), call.ip(app.trustProxy)).toJson()
-            }
-        }
-        get("/v1/outlets/{id}/payout-files") { call.limited { app.recon.files(app.auth.me(call), call.uuidParam("id")).toJson() } }
-        get("/v1/outlets/{id}/payout-files/{fid}") { call.limited { app.recon.detail(app.auth.me(call), call.uuidParam("id"), call.parameters["fid"]?.toLongOrNull() ?: throw notFound()).toJson() } }
-        get("/v1/outlets/{id}/payout-files/{fid}/export") { call.limited { app.recon.export(app.auth.me(call), call.uuidParam("id"), call.parameters["fid"]?.toLongOrNull() ?: throw notFound()) } }
-        post("/v1/outlets/{id}/payout-files/{fid}/rerun") {
-            call.limited { app.recon.rerun(app.auth.me(call), call.uuidParam("id"), call.parameters["fid"]?.toLongOrNull() ?: throw notFound(), call.ip(app.trustProxy)).toJson() }
-        }
-        delete("/v1/outlets/{id}/payout-files/{fid}") {
-            call.limited { app.recon.delete(app.auth.me(call), call.uuidParam("id"), call.parameters["fid"]?.toLongOrNull() ?: throw notFound(), call.ip(app.trustProxy)) }
-        }
-        post("/v1/outlets/{id}/recon-issues/{iid}") {
-            call.limited { app.recon.updateIssue(app.auth.me(call), call.uuidParam("id"), call.parameters["iid"]?.toLongOrNull() ?: throw notFound(), call.receiveJson(4096), call.ip(app.trustProxy)) }
-        }
-
         // ---- AI Assistant (add-on). Answers stream as text/event-stream; refusals are normal JSON errors.
-        post("/v1/ai/chat") { call.limited { val p = app.ai.preparePortal(app.auth.me(call), call.receiveJson(16_384)); app.ai.stream(call, p); Streamed } }
-        post("/v1/ai/feedback") { call.limited { val me = app.auth.me(call); app.ai.feedback(me.scope, "acct:${me.id}", call.receiveJson(4096)) } }
-        post("/v1/device/ai/chat") {
-            call.limited { val d = app.outlets.device(call, call.ip(app.trustProxy)); val p = app.ai.prepareDevice(d, call.receiveJson(16_384)); app.ai.stream(call, p); Streamed }
+        // the AI assistant: the website (an account, for a business) and the apps (the staff member signed in on a device)
+        post("/v1/businesses/{bid}/ai/chat") {
+            call.limited { val me = app.auth.me(call); val p = app.ai.prepareWeb(me, call.uuidParam("bid"), call.receiveJson(16_384)); app.ai.stream(call, p); Streamed }
         }
-        post("/v1/device/ai/feedback") {
-            call.limited { val d = app.outlets.device(call, call.ip(app.trustProxy)); app.ai.feedback(d.scope, "dev:${d.deviceId}", call.receiveJson(4096)) }
+        post("/v1/businesses/{bid}/ai/feedback") { call.limited { val me = app.auth.me(call); app.ai.feedback(me.webScope, "acct:${me.id}", call.receiveJson(4096)) } }
+        post("/v1/pos/ai/chat") {
+            call.limited { val who = com.tellex.cloud.pos.Who.OnDevice(app.devices.staff(call, call.ip(app.trustProxy))); val p = app.ai.prepareStaff(who, call.receiveJson(16_384)); app.ai.stream(call, p); Streamed }
         }
-
-        // ---- owner portal data
-        get("/v1/reports/dashboard") {
-            call.limited {
-                val now = System.currentTimeMillis()
-                app.reports.dashboard(app.auth.me(call), call.request.queryParameters["outlet"] ?: "all", call.longParam("from", now - 86_400_000), call.longParam("to", now)).toJson()
-            }
-        }
-        get("/v1/reports/bills") {
-            call.limited {
-                val now = System.currentTimeMillis()
-                app.reports.bills(app.auth.me(call), call.request.queryParameters["outlet"] ?: "all", call.longParam("from", now - 86_400_000), call.longParam("to", now),
-                    call.request.queryParameters["q"].orEmpty(), call.request.queryParameters["status"]?.takeIf { it.isNotBlank() }).toJson()
-            }
+        post("/v1/pos/ai/feedback") {
+            call.limited { val who = com.tellex.cloud.pos.Who.OnDevice(app.devices.staff(call, call.ip(app.trustProxy))); app.ai.feedback(who.scope, "staff:${who.staffId}", call.receiveJson(4096)) }
         }
 
         // ---- v3 businesses, onboarding, outlet profile and settings (website)
@@ -353,10 +234,6 @@ fun Application.tellex(app: CloudApp) {
         get("/v1/admin/settings") { call.limited { app.tenancy.platformSettings(app.auth.me(call)).toJson() } }
         post("/v1/admin/settings") { call.limited { app.tenancy.savePlatformSettings(app.auth.me(call), call.receiveJson(1024), call.ip(app.trustProxy)) } }
 
-        // ---- Tellex admin
-        get("/v1/admin/outlets") { call.limited { app.admin.outlets(app.auth.me(call)).toJson() } }
-        post("/v1/admin/outlets/{id}/license") { call.limited { app.admin.setLicense(app.auth.me(call), call.uuidParam("id"), call.receiveJson(8192), call.ip(app.trustProxy)) } }
-
         // ---- public bill copy (link in the customer's bill message)
         get("/b/{uuid}") {
             call.securityHeaders()
@@ -368,17 +245,14 @@ fun Application.tellex(app: CloudApp) {
             else call.respondText(page, ContentType.Text.Html)
         }
 
-        // ---- portal pages (static, same origin)
-        get("/{path...}") {
-            val path = call.request.uri.substringBefore('?').trimStart('/').ifEmpty { "index.html" }
-            if (!Regex("^[a-z0-9-]+\\.(html|js|css|png|svg|woff2)$").matches(path)) { call.respondText("Not found", status = HttpStatusCode.NotFound); return@get }
-            val bytes = Server::class.java.getResource("/portal/$path")?.readBytes()
-            if (bytes == null) { call.respondText("Not found", status = HttpStatusCode.NotFound); return@get }
+        // ---- the API's own address: the bill page's stylesheet, and a plain answer for anything else
+        get("/bill.css") {
+            val bytes = Server::class.java.getResource("/portal/bill.css")!!.readBytes()
             call.securityHeaders()
-            call.response.header("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
-            val type = when (path.substringAfterLast('.')) { "html" -> ContentType.Text.Html; "js" -> ContentType.Application.JavaScript; "css" -> ContentType.Text.CSS; "png" -> ContentType.Image.PNG; "woff2" -> ContentType("font", "woff2"); else -> ContentType.Image.SVG }
-            call.respondBytes(bytes, type)
+            call.response.header("Cache-Control", "public, max-age=3600")
+            call.respondBytes(bytes, ContentType.Text.CSS)
         }
+        get("/") { call.respondText("Tellex API", ContentType.Text.Plain) }
     }
     log.info("Tellex cloud ready")
 }
@@ -392,6 +266,7 @@ fun main() {
     val bg = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
     app.jobs.start(bg)
     app.online.start(bg)
+    app.messages.start(bg)
     app.ai.start(bg)
     app.live.listen(bg, cfg)
     embeddedServer(CIO, port = cfg.port, host = "0.0.0.0") { tellex(app) }.start(wait = true)

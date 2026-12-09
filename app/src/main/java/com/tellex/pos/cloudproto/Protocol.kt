@@ -1,7 +1,6 @@
 package com.tellex.pos.cloudproto
 
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.JsonObject
 
 /*
  * Device <-> cloud protocol. Compiled into both the Android app and the cloud server (cloud/build.gradle.kts),
@@ -16,30 +15,12 @@ import kotlinx.serialization.json.JsonObject
 @Serializable class OutletDto(val id: String, val name: String, val role: String, val mainDevice: String? = null, val lastSeen: Long? = null,
     val plan: String = "", val planExpires: String? = null, val ai: Boolean = false)
 @Serializable class MeRes(val account: AccountDto, val outlets: List<OutletDto>)
-@Serializable class NewOutletReq(val name: String)
-@Serializable class RegisterReq(val name: String, val deviceCode: String = "", val appVersion: String = "", val takeover: Boolean = false)
-@Serializable class RegisterRes(val deviceId: String, val token: String, val epoch: Int, val outletId: String, val outletName: String)
-@Serializable class RowDto(val t: String, val k: String, val op: String, val s: Long, val d: JsonObject? = null)
-@Serializable class PushReq(val epoch: Int, val toSeq: Long, val snapshot: String = "", val pending: Long = 0, val rows: List<RowDto>)
-@Serializable class PushRes(val confirmedSeq: Long, val stored: Int)
-@Serializable class SnapshotStartReq(val epoch: Int, val seq: Long)
-@Serializable class SnapshotRes(val snapshot: String)
-@Serializable class SnapshotFinishReq(val epoch: Int, val snapshot: String)
-@Serializable class SnapshotFinishRes(val removed: Int)
-@Serializable class HelloRes(val outletId: String, val outletName: String, val epoch: Int, val current: Boolean, val plan: String, val planExpires: String?,
-    val licenseKey: String, val addons: List<String>, val serverTime: Long)
-@Serializable class ChangeDto(val id: Long, val kind: String, val payload: JsonObject, val createdAt: Long)
-@Serializable class AckReq(val id: Long, val result: String)
-@Serializable class RowsPage(val rows: List<RowDto>, val next: String? = null)
-@Serializable class MemberReq(val phone: String, val role: String)
-@Serializable class MemberDto(val phone: String, val name: String, val role: String)
-@Serializable class DeviceInfoDto(val id: String, val name: String, val appVersion: String, val registeredAt: Long, val lastSeen: Long?, val active: Boolean)
 
 // ---------------------------------------------------------------- online orders (Zomato / Swiggy through an integrator)
 
 @Serializable class AggOption(val ref: String = "", val name: String, val price: Long = 0)
 @Serializable class AggItem(val ref: String = "", val name: String, val qty: Int, val unitPrice: Long, val options: List<AggOption> = emptyList(), val note: String = "")
-/** One online order as the device sees it. Amounts in paise, as the platform charged the customer. */
+/** One online order. Amounts in paise, as the platform charged the customer. [orderId] is the POS order once accepted. */
 @Serializable class AggOrderDto(
     val id: Long, val platform: String, val externalId: String, val state: String,
     val customerName: String = "", val customerPhone: String = "", val address: String = "", val note: String = "",
@@ -47,13 +28,14 @@ import kotlinx.serialization.json.JsonObject
     val packaging: Long = 0, val delivery: Long = 0, val taxes: Long = 0, val total: Long = 0, val paymentMode: String = "PREPAID",
     val receivedAt: Long = 0, val acceptBy: Long? = null, val prepMinutes: Int = 20, val actedBy: String = "",
     val riderName: String = "", val riderPhone: String = "", val riderStatus: String = "", val cancelReason: String = "", val updatedAt: Long = 0,
+    /** Something staff must look at: items not on the menu, a cancellation after billing, a bill that could not be made. */
+    val issue: String = "",
+    val orderId: String = "", val orderNo: Long = 0, val billId: String = "", val billLabel: String = "",
 )
-@Serializable class AggFeed(val orders: List<AggOrderDto>, val cursor: String)
-@Serializable class AggAckReq(val ids: List<Long>)
-@Serializable class AggActionReq(val action: String, val prepMinutes: Int = 0, val reason: String = "", val actor: String = "", val requestId: String = "")
+/** [requestId] makes a repeated tap harmless. [approval]: a manager's approval to reject on a device. */
+@Serializable class AggActionReq(val action: String, val prepMinutes: Int = 0, val reason: String = "", val requestId: String = "", val approval: String? = null)
 @Serializable class AggActionRes(val state: String)
-@Serializable class StoreToggleReq(val platform: String = "ALL", val open: Boolean, val actor: String = "")
-@Serializable class ItemToggleReq(val refs: List<String>, val available: Boolean, val actor: String = "")
+@Serializable class StoreToggleReq(val platform: String = "ALL", val open: Boolean, val approval: String? = null)
 @Serializable class ChannelReq(
     val provider: String, val apiBase: String = "", val username: String = "", val secret: String? = null, val storeRef: String = "",
     val autoAccept: Boolean = false, val autoAcceptSecs: Int = 90, val escalateSecs: Int = 45, val prepMinutes: Int = 20, val enabled: Boolean = true,
@@ -63,7 +45,21 @@ import kotlinx.serialization.json.JsonObject
     val provider: String, val apiBase: String, val username: String, val hasSecret: Boolean, val storeRef: String, val autoAccept: Boolean,
     val autoAcceptSecs: Int, val escalateSecs: Int, val prepMinutes: Int, val enabled: Boolean, val status: String, val statusMsg: String,
     val webhookUrl: String, val webhookToken: String? = null,
+    val storeOpen: Map<String, Boolean> = emptyMap(), val menuPushedAt: Long? = null, val checkedAt: Long? = null,
 )
+/** What a counter shows: the connection and the orders to act on (new first) plus the last few hours' finished ones. */
+@Serializable class OnlineBoard(
+    val connected: Boolean, val enabled: Boolean = false, val autoAccept: Boolean = false, val prepMinutes: Int = 20,
+    val storeOpen: Map<String, Boolean> = emptyMap(), val status: String = "", val statusMsg: String = "", val orders: List<AggOrderDto> = emptyList(),
+)
+@Serializable class AggEventDto(val at: Long, val kind: String, val actor: String = "", val details: String = "")
+/** A call to the integrator (accept, ready, store on/off, menu…) and how it went. */
+@Serializable class AggCallDto(val id: Long, val orderId: Long? = null, val action: String, val status: String, val attempts: Int, val lastError: String = "",
+                               val createdAt: Long, val doneAt: Long? = null, val actor: String = "")
+@Serializable class OnlineDetail(val order: AggOrderDto, val events: List<AggEventDto>, val calls: List<AggCallDto>, val raw: String)
+@Serializable class CheckRes(val ok: Boolean, val message: String)
+/** For a counter's alarm, even while nobody is signed in on it: online orders nobody has answered yet. */
+@Serializable class OnlineWaiting(val waiting: Int = 0, val oldest: Long? = null, val acceptBy: Long? = null)
 
 // ---------------------------------------------------------------- sales dashboard v2 (v2.3)
 // One shape for the tablet app, the LAN/PC dashboard and the owner portal, so all three show the same numbers.
@@ -177,11 +173,10 @@ object DashMath {
     val message: String,
     val lang: String = "en",
     val context: Map<String, String> = emptyMap(),
-    /** Portal: the outlet picked in the filter ("all" or an id). Ignored for devices. */
+    /** Website: the outlets to read, "all" or one id. Ignored in the apps (their outlet). */
     val outlet: String = "",
-    /** Device only: the staff member signed in on the tablet and their permissions, trusted within that outlet. */
-    val staff: String = "",
-    val perms: List<String> = emptyList(),
+    /** Website: the outlet chosen at the top of the page; its monthly allowance is used first. */
+    val focus: String = "",
 )
 @Serializable class AiFeedbackReq(val messageId: String, val rating: Int, val comment: String = "")
 

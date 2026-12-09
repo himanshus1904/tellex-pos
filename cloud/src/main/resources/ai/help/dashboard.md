@@ -1,8 +1,14 @@
-# Reading the sales dashboard
-keywords: dashboard, net sales, average bill, running now, discounts, cancelled, GST, expected cash, hourly, peak, top items, channel mix, aggregators, डैशबोर्ड
+# Sales dashboard and reports
+keywords: dashboard, net sales, average bill, running now, discounts, cancelled, GST, expected cash, hourly, peak, top items, order types, payment modes, reports, excel, csv, download, print report, item wise, day book, GST report, tax report, डैशबोर्ड, रिपोर्ट
+
+## Dashboard
+Website → Sales → Dashboard (and Sales in the counter app for managers). Choose the current business day, an earlier day, or a date range; owners can see all outlets together. Its totals are the same as the day's X / Z report.
 
 ## Tiles
-Net sales: paid bills after discount, with GST. The % compares with the same weekday last week up to the same time (or the previous day). Average bill: net sales ÷ bills, against the target set in Billing rules & charges. Running now: value of open orders and busy tables. Discounts: total discount and its share of sales; the chip warns above the alert % you set. Cancelled: value of items cancelled after KOT, and voided bills. GST & net: tax collected and sales without tax.
+Net sales: paid bills after discount, with GST, compared with the same weekday last week up to the same time (or the previous day). Average bill against the target in Billing settings. Running now: open orders and busy tables. Discount and its share of sales, with an alert above the limit you set. Tax with the GST slabs. Cancelled items and removed (voided) bills.
 
 ## Cards
-Payments & cash drawer: split by mode and expected cash. Hourly sales rush: sales or bills per hour; the two busiest hours are highlighted. Top items by quantity, and the Cancelled log with time, table, who and reason. Order channel mix: Direct (dine-in, takeaway, delivery) vs Aggregators (Swiggy, Zomato).
+Sales by hour with the busiest hours marked (also as a table), payments by mode, order types, top items by quantity, the cash drawer, and the latest cancelled items with who and why.
+
+## Reports
+Website → Sales → Reports: 25 reports, including sales summary, item and category sales, payment modes, order types, Swiggy/Zomato, paid bills, staff sales, hourly, void bills, cancelled items and KOTs, NC KOTs, discounts, GST (B2B/B2C), day book, trial balance, creditors, expenses, delivery collection, stock and the audit log. Pick dates and outlets, then download Excel or CSV, or print. Cashiers see a few reports in the counter app (Sales) and can print them on the bill printer.

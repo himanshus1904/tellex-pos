@@ -1,13 +1,14 @@
 package com.tellex.cloud
 
+import com.tellex.cloud.pos.Settlements
+import com.tellex.cloud.pos.Who
+import com.tellex.cloud.pos.posAudit
+import com.tellex.cloud.pos.requireRead
 import com.tellex.pos.core.Money
-import com.tellex.pos.recon.Base
-import com.tellex.pos.recon.Rates
+import com.tellex.pos.core.Perm
+import com.tellex.pos.core.TimeUtil
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.longOrNull
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -22,60 +23,62 @@ import java.util.UUID
 
 /**
  * Payout reconciliation (paid add-on "RECON"). The restaurant uploads the platform's payout file; it is kept unchanged
- * for disputes, read, matched with the bills its device uploaded and checked against its own rate card. Re-running
- * keeps what people already did with an issue (raised, resolved, notes).
+ * for disputes, read, matched with the outlet's bills and checked against its own rate cards (Payouts → Rate cards).
+ * Re-running keeps what people already did with an issue (raised, resolved, notes).
  */
-class Recon(private val db: Db, private val outlets: Outlets) {
+class Recon(private val db: Db, private val settlements: Settlements) {
     companion object {
         const val ADDON = "RECON"
         const val MAX_BYTES = 20L * 1024 * 1024
         val PLATFORMS = setOf("ZOMATO", "SWIGGY")
         val STATUSES = setOf("OPEN", "RAISED", "RESOLVED")
-        private val IST: ZoneId = ZoneId.of("Asia/Kolkata")
     }
 
-    /** Role in the outlet, after checking the add-on is active. Admins can always look (support). */
-    private fun Tx.access(me: Me, outlet: UUID): String {
-        val role = with(outlets) { role(me, outlet) }
-        val addons = one("SELECT addons FROM outlets WHERE id = ?", outlet) { it.getString(1) }.orEmpty()
-        if (!me.admin && ADDON !in addons.split(',').map { it.trim() })
-            throw ApiError(io.ktor.http.HttpStatusCode.PaymentRequired, "ADDON_REQUIRED", "Payout reconciliation is an add-on. Contact your Account Manager to activate it.")
-        return role
+    /** The add-on must be on (Tellex support may always look); [change] = the caller may record payouts. */
+    private fun Tx.access(who: Who.OnWeb, change: Boolean) {
+        val addons = one("SELECT addons FROM outlets WHERE id = ?", who.outletId) { it.getString(1) }.orEmpty()
+        if (who.role != Roles.SUPPORT && ADDON !in addons.split(',').map { it.trim() })
+            throw ApiError(io.ktor.http.HttpStatusCode.PaymentRequired, "ADDON_REQUIRED", "Payout check is an add-on. Contact your Account Manager to switch it on.")
+        if (change) { if (!who.has(Perm.RECORD_PAYOUT)) throw denied("Your role (${who.role}) cannot do this.") }
+        else who.requireRead(Perm.RECORD_PAYOUT)
     }
 
     private fun cleanName(n: String) = n.substringAfterLast('/').substringAfterLast('\\').filter { it.isLetterOrDigit() || it in " ._-()" }.trim().take(120).ifBlank { "payout file" }
 
-    suspend fun upload(me: Me, outlet: UUID, platformIn: String, name: String, bytes: ByteArray, ip: String): PayoutFileDto {
+    suspend fun upload(who: Who.OnWeb, platformIn: String, name: String, bytes: ByteArray): PayoutFileDto {
         val platform = platformIn.trim().uppercase()
+        val outlet = who.outletId
         if (platform !in PLATFORMS) throw bad("Choose Zomato or Swiggy.")
+        if (bytes.isEmpty()) throw bad("The file is empty.")
         if (bytes.size > MAX_BYTES) throw bad("The file is larger than 20 MB. Upload one payout period at a time.")
-        db.tx(me.scope) { access(me, outlet) }                      // refuse before the (slow) read
+        db.tx(who.scope) { access(who, change = true) }             // refuse before the (slow) read
         val parsed = PayoutParser.parse(Sheets.read(bytes))          // a file we cannot read is refused with the reason, nothing is saved
         val sha = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-        return db.tx(me.scope) {
-            access(me, outlet)
+        return db.tx(who.scope) {
+            access(who, change = true)
             val id = one("""INSERT INTO payout_files(outlet_id, platform, file_name, sha256, content, uploaded_by) VALUES (?, ?, ?, ?, ?, ?)
-                            ON CONFLICT (outlet_id, sha256) DO NOTHING RETURNING id""", outlet, platform, cleanName(name), sha, bytes, me.id) { it.getLong(1) }
+                            ON CONFLICT (outlet_id, sha256) DO NOTHING RETURNING id""", outlet, platform, cleanName(name), sha, bytes, who.accountId) { it.getLong(1) }
             if (id == null) {
                 val old = one("SELECT id FROM payout_files WHERE outlet_id = ? AND sha256 = ?", outlet, sha) { it.getLong(1) }!!
                 return@tx file(outlet, old)!!.let { PayoutFileDto(it.id, it.platform, it.fileName, it.uploadedAt, it.from, it.to, it.lineCount, it.summary, duplicate = true) }
             }
             process(outlet, id, platform, parsed)
-            audit(me.id, outlet, "PAYOUT_FILE_UPLOAD", "$platform ${cleanName(name)} lines=${parsed.lines.size}", ip)
+            posAudit(who, "PAYOUT_FILE_UPLOAD", "payout_file", id, "$platform ${cleanName(name)} lines=${parsed.lines.size}")
             file(outlet, id)!!
         }
     }
 
-    suspend fun rerun(me: Me, outlet: UUID, fileId: Long, ip: String): PayoutFileDto {
-        val (platform, bytes) = db.tx(me.scope) {
-            access(me, outlet)
+    suspend fun rerun(who: Who.OnWeb, fileId: Long): PayoutFileDto {
+        val outlet = who.outletId
+        val (platform, bytes) = db.tx(who.scope) {
+            access(who, change = true)
             one("SELECT platform, content FROM payout_files WHERE id = ? AND outlet_id = ?", fileId, outlet) { it.getString(1) to it.getBytes(2) } ?: throw notFound("File not found.")
         }
         val parsed = PayoutParser.parse(Sheets.read(bytes))
-        return db.tx(me.scope) {
-            access(me, outlet)
+        return db.tx(who.scope) {
+            access(who, change = true)
             process(outlet, fileId, platform, parsed)
-            audit(me.id, outlet, "PAYOUT_FILE_RERUN", "file=$fileId", ip)
+            posAudit(who, "PAYOUT_FILE_RERUN", "payout_file", fileId)
             file(outlet, fileId) ?: throw notFound("File not found.")
         }
     }
@@ -83,28 +86,22 @@ class Recon(private val db: Db, private val outlets: Outlets) {
     /** Matches and checks [parsed], replacing the file's lines and issues. One file is processed at a time (row lock). */
     private fun Tx.process(outlet: UUID, fileId: Long, platform: String, parsed: ParsedPayout) {
         one("SELECT id FROM payout_files WHERE id = ? AND outlet_id = ? FOR UPDATE", fileId, outlet) { it.getLong(1) } ?: throw notFound("File not found.")
+        val zone = one("SELECT timezone FROM outlets WHERE id = ?", outlet) { TimeUtil.zoneOf(it.getString(1)) } ?: ZoneId.of("Asia/Kolkata")
         val from = parsed.from; val to = parsed.to
-        val (fromMs, toMs) = if (from != null && to != null)
-            from.minusDays(3).atStartOfDay(IST).toInstant().toEpochMilli() to to.plusDays(4).atStartOfDay(IST).toInstant().toEpochMilli()
-        else System.currentTimeMillis() - 120L * 86_400_000 to System.currentTimeMillis() + 86_400_000
-        val bills = query("""SELECT row_key, data FROM sync_rows WHERE outlet_id = ? AND tbl = 'bills' AND NOT deleted AND data->>'orderType' = ?
-                             AND (data->>'createdAt')::bigint BETWEEN ? AND ? LIMIT 100000""", outlet, platform, fromMs, toMs) { r ->
-            val d = obj(r.getString(2))
-            PosBill(r.getString(1), d.str("billLabel"), Instant.ofEpochMilli(d.long("createdAt")).atZone(IST).toLocalDate(), d.str("status"), d.str("platformRef"),
-                d.long("itemsGross"), d.long("discount"), d.long("charges"), d.long("cgst") + d.long("sgst") + d.long("igst"), d.long("total"))
+        val (fromAt, toAt) = if (from != null && to != null)
+            from.minusDays(3).atStartOfDay(zone).toInstant() to to.plusDays(4).atStartOfDay(zone).toInstant()
+        else Instant.now().minus(Duration.ofDays(120)) to Instant.now().plus(Duration.ofDays(1))
+        val bills = query("""SELECT id, bill_label, created_at, status, platform_ref, items_gross, discount, charges, cgst + sgst + igst AS tax, total FROM bills
+                             WHERE outlet_id = ? AND order_type = ? AND created_at >= ? AND created_at < ? LIMIT 100000""", outlet, platform, fromAt, toAt) { r ->
+            PosBill(r.getString("id"), r.getString("bill_label"), r.getTimestamp("created_at").toInstant().atZone(zone).toLocalDate(), r.getString("status"),
+                r.getString("platform_ref"), r.getLong("items_gross"), r.getLong("discount"), r.getLong("charges"), r.getLong("tax"), r.getLong("total"))
         }
-        val cards = query("SELECT data FROM sync_rows WHERE outlet_id = ? AND tbl = 'rate_cards' AND NOT deleted AND data->>'platform' = ?", outlet, platform) { r ->
-            val d = obj(r.getString(1))
-            RateRow(LocalDate.ofEpochDay(d.long("effectiveFrom")), Rates(
-                commissionBps = d.long("commissionBps").toInt(), base = if (d.str("commissionBase") == "GROSS_WITH_TAX") Base.GROSS_WITH_TAX else Base.AFTER_DISCOUNT_BEFORE_TAX,
-                commissionOnPackaging = d.bool("commissionOnPackaging", true), paymentFeeBps = d.long("paymentFeeBps").toInt(), fixedFeePerOrder = d.long("fixedFeePerOrder"),
-                gstOnFeesBps = d.long("gstOnFeesBps", 1800).toInt(), tdsBps = d.long("tdsBps", 10).toInt(), tcsBps = d.long("tcsBps").toInt(),
-                platformPaysGst = d.bool("platformPaysGst", true)), d.long("tolerancePerOrder", 100), d.long("tolerancePerPayout", 1000))
+        val cards = with(settlements) { cards(outlet, platform) }.map { c ->
+            RateRow(LocalDate.parse(c.effectiveFrom), settlements.rates(c), c.tolerancePerOrder, c.tolerancePerPayout)
         }
-        val receipts = query("SELECT data FROM sync_rows WHERE outlet_id = ? AND tbl = 'payout_receipts' AND NOT deleted AND data->>'platform' = ?", outlet, platform) { r ->
-            val d = obj(r.getString(1))
-            if (d.bool("voided", false)) null else Receipt(LocalDate.ofEpochDay(d.long("windowStart")), LocalDate.ofEpochDay(d.long("windowEnd")), d.long("received"), d.str("utr"))
-        }.filterNotNull()
+        val receipts = query("SELECT window_start, window_end, received, utr FROM payout_receipts WHERE outlet_id = ? AND platform = ? AND NOT voided", outlet, platform) { r ->
+            Receipt(r.getDate(1).toLocalDate(), r.getDate(2).toLocalDate(), r.getLong(3), r.getString(4))
+        }
         val result = Match.run(platform, parsed, bills, cards, receipts)
 
         update("DELETE FROM payout_lines WHERE file_id = ?", fileId)
@@ -136,15 +133,16 @@ class Recon(private val db: Db, private val outlets: Outlets) {
                 runCatching { json.decodeFromString(ReconSummary.serializer(), r.getString(8)) }.getOrNull())
         }
 
-    suspend fun files(me: Me, outlet: UUID): List<PayoutFileDto> = db.tx(me.scope) {
-        access(me, outlet)
+    suspend fun files(who: Who.OnWeb): List<PayoutFileDto> = db.tx(who.scope) {
+        access(who, change = false)
+        val outlet = who.outletId
         query("SELECT id FROM payout_files WHERE outlet_id = ? ORDER BY COALESCE(period_to, uploaded_at::date) DESC, id DESC LIMIT 200", outlet) { it.getLong(1) }
             .mapNotNull { file(outlet, it) }
     }
 
-    suspend fun detail(me: Me, outlet: UUID, fileId: Long): PayoutFileDetail = db.tx(me.scope) {
-        access(me, outlet)
-        val f = file(outlet, fileId) ?: throw notFound("File not found.")
+    suspend fun detail(who: Who.OnWeb, fileId: Long): PayoutFileDetail = db.tx(who.scope) {
+        access(who, change = false)
+        val f = file(who.outletId, fileId) ?: throw notFound("File not found.")
         PayoutFileDetail(f, issues(fileId))
     }
 
@@ -154,26 +152,27 @@ class Recon(private val db: Db, private val outlets: Outlets) {
             ReconIssueDto(r.getLong(1), r.getString(2), r.getString(3), r.getString(4), r.getLong(5), r.getLong(6), r.getString(7), r.getString(8), r.getString(9), r.getTimestamp(10).time)
         }
 
-    suspend fun updateIssue(me: Me, outlet: UUID, issueId: Long, req: IssueUpdateReq, ip: String) {
+    suspend fun updateIssue(who: Who.OnWeb, issueId: Long, req: IssueUpdateReq) {
         val status = req.status.trim().uppercase()
         if (status !in STATUSES) throw bad("Unknown status.")
-        db.tx(me.scope) {
-            access(me, outlet)
-            if (update("UPDATE recon_issues SET status = ?, note = ?, updated_at = now() WHERE id = ? AND outlet_id = ?", status, req.note.trim().take(500), issueId, outlet) == 0) throw notFound("Issue not found.")
-            audit(me.id, outlet, "RECON_ISSUE", "issue=$issueId status=$status", ip)
+        db.tx(who.scope) {
+            access(who, change = true)
+            if (update("UPDATE recon_issues SET status = ?, note = ?, updated_at = now() WHERE id = ? AND outlet_id = ?", status, req.note.trim().take(500), issueId, who.outletId) == 0) throw notFound("Issue not found.")
+            posAudit(who, "RECON_ISSUE", "recon_issue", issueId, "status=$status")
         }
     }
 
-    suspend fun delete(me: Me, outlet: UUID, fileId: Long, ip: String) = db.tx(me.scope) {
-        if (access(me, outlet) != "OWNER") throw denied("Only the owner can delete a payout file.")
-        if (update("DELETE FROM payout_files WHERE id = ? AND outlet_id = ?", fileId, outlet) == 0) throw notFound("File not found.")
-        audit(me.id, outlet, "PAYOUT_FILE_DELETE", "file=$fileId", ip)
+    suspend fun delete(who: Who.OnWeb, fileId: Long) = db.tx(who.scope) {
+        access(who, change = true)
+        if (who.role != "OWNER") throw denied("Only the owner can delete a payout file.")
+        if (update("DELETE FROM payout_files WHERE id = ? AND outlet_id = ?", fileId, who.outletId) == 0) throw notFound("File not found.")
+        posAudit(who, "PAYOUT_FILE_DELETE", "payout_file", fileId)
     }
 
     /** Summary and every issue as CSV for the platform's support team or the accountant. */
-    suspend fun export(me: Me, outlet: UUID, fileId: Long): Raw = db.tx(me.scope) {
-        access(me, outlet)
-        val f = file(outlet, fileId) ?: throw notFound("File not found.")
+    suspend fun export(who: Who.OnWeb, fileId: Long): Raw = db.tx(who.scope) {
+        access(who, change = false)
+        val f = file(who.outletId, fileId) ?: throw notFound("File not found.")
         val s = f.summary
         val sb = StringBuilder()
         fun row(vararg cells: Any?) { sb.append(cells.joinToString(",") { csvCell(it) }).append("\r\n") }
@@ -184,7 +183,7 @@ class Recon(private val db: Db, private val outlets: Outlets) {
             row("Order value", Money.plain(s.orderTotal)); row("Commission", Money.plain(s.commission)); row("Payment fee", Money.plain(s.paymentFee))
             row("GST on fees", Money.plain(s.gstOnFees)); row("TDS", Money.plain(s.tds)); row("TCS", Money.plain(s.tcs)); row("GST paid by platform", Money.plain(s.gstByPlatform))
             row("Other deductions", Money.plain(s.other)); row("Net payout in file", Money.plain(s.net))
-            row("Received (recorded on POS)", s.received?.let { Money.plain(it) } ?: "not recorded"); row("Difference", s.difference?.let { Money.plain(it) } ?: "")
+            row("Received (recorded in Payouts)", s.received?.let { Money.plain(it) } ?: "not recorded"); row("Difference", s.difference?.let { Money.plain(it) } ?: "")
         }
         row()
         row("Issue", "Order ID", "Bill", "Expected", "Actual", "Difference", "Details", "Status", "Note")
@@ -193,12 +192,6 @@ class Recon(private val db: Db, private val outlets: Outlets) {
         Raw(sb.toString(), io.ktor.http.ContentType.Text.CSV.withParameter("charset", "utf-8"),
             "reconciliation-${f.platform.lowercase()}-${f.from ?: f.id}.csv")
     }
-
-    // ---- small JSON helpers for uploaded rows (SQLite booleans arrive as 0 / 1)
-    private fun obj(s: String) = json.parseToJsonElement(s) as JsonObject
-    private fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.content.orEmpty()
-    private fun JsonObject.long(k: String, def: Long = 0) = (this[k] as? JsonPrimitive)?.let { it.longOrNull ?: it.content.toDoubleOrNull()?.toLong() } ?: def
-    private fun JsonObject.bool(k: String, def: Boolean) = (this[k] as? JsonPrimitive)?.let { p -> p.booleanOrNull ?: p.longOrNull?.let { it != 0L } } ?: def
 }
 
 /** Text cell for CSV opened in Excel: quoted, and never read as a formula. */

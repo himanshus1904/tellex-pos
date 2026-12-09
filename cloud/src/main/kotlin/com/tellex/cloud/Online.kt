@@ -1,27 +1,44 @@
 package com.tellex.cloud
 
+import com.tellex.cloud.pos.Who
+import com.tellex.cloud.pos.authorize
+import com.tellex.cloud.pos.checkRequestId
+import com.tellex.cloud.pos.lockRequest
+import com.tellex.cloud.pos.notify
+import com.tellex.cloud.pos.posAudit
+import com.tellex.cloud.pos.requireRead
+import com.tellex.cloud.pos.systemTill
+import com.tellex.cloud.pos.tillOf
+import com.tellex.cloud.pos.variants
 import com.tellex.pos.cloudproto.AggActionReq
 import com.tellex.pos.cloudproto.AggActionRes
-import com.tellex.pos.cloudproto.AggFeed
+import com.tellex.pos.cloudproto.AggCallDto
+import com.tellex.pos.cloudproto.AggEventDto
 import com.tellex.pos.cloudproto.AggItem
 import com.tellex.pos.cloudproto.AggOption
 import com.tellex.pos.cloudproto.AggOrderDto
 import com.tellex.pos.cloudproto.ChannelReq
 import com.tellex.pos.cloudproto.ChannelRes
-import com.tellex.pos.cloudproto.ItemToggleReq
+import com.tellex.pos.cloudproto.CheckRes
+import com.tellex.pos.cloudproto.OnlineWaiting
+import com.tellex.pos.cloudproto.OnlineBoard
+import com.tellex.pos.cloudproto.OnlineDetail
 import com.tellex.pos.cloudproto.StoreToggleReq
+import com.tellex.pos.core.Perm
+import com.tellex.pos.core.PosError
+import com.tellex.pos.core.PriceSet
+import com.tellex.pos.integrations.HeaderKV
 import com.tellex.pos.integrations.HttpMethod
 import com.tellex.pos.integrations.HttpRequest
 import com.tellex.pos.integrations.HttpResponse
 import com.tellex.pos.integrations.HttpTransport
-import com.tellex.pos.integrations.HeaderKV
 import com.tellex.pos.integrations.JdkHttpTransport
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.update
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -81,12 +98,14 @@ interface Adapter {
     fun parse(body: JsonObject): Inbound
     /** Calls the integrator. Returns null on success or an error message; [retry] tells whether trying again can help. */
     suspend fun call(t: HttpTransport, ch: Channel, action: String, integratorId: String, payload: JsonObject): Pair<String?, Boolean>
+    /** A harmless signed-in call, for "Test connection". Null when the integrator accepted the keys. */
+    suspend fun check(t: HttpTransport, ch: Channel): String?
 }
 
 private fun JsonElement?.str(): String = (this as? JsonPrimitive)?.content.orEmpty()
 private fun JsonObject.path(vararg p: String): JsonElement? { var e: JsonElement? = this; for (k in p) e = (e as? JsonObject)?.get(k); return e }
 /** Rupees (number or string, possibly with decimals) to paise. */
-private fun JsonElement?.paise(): Long = this.str().toDoubleOrNull()?.let { (it * 100).roundToLong() } ?: 0L
+private fun JsonElement?.paise(): Long = this.str().toDoubleOrNull()?.takeIf { it.isFinite() }?.let { (it * 100).roundToLong() } ?: 0L
 
 private fun platformOf(s: String) = when {
     s.contains("zomato", true) -> "ZOMATO"
@@ -137,25 +156,32 @@ class UrbanPiperAdapter : Adapter {
         return Inbound.Ignore
     }
 
+    private fun auth(ch: Channel) = listOf(HeaderKV("Authorization", "apikey ${ch.username}:${ch.secret}"), HeaderKV("Content-Type", "application/json"))
+
     override suspend fun call(t: HttpTransport, ch: Channel, action: String, integratorId: String, payload: JsonObject): Pair<String?, Boolean> {
-        val auth = listOf(HeaderKV("Authorization", "apikey ${ch.username}:${ch.secret}"), HeaderKV("Content-Type", "application/json"))
         val (method, path, body) = when (action) {
             "ACCEPT" -> Triple(HttpMethod.POST, "/external/api/v1/orders/$integratorId/status/", buildJsonObject {
                 put("new_status", "Acknowledged"); put("message", "Accepted"); put("extra", buildJsonObject { put("prep_time_mins", payload["prepMinutes"].str().toIntOrNull() ?: ch.prepMinutes) }) })
             "REJECT" -> Triple(HttpMethod.POST, "/external/api/v1/orders/$integratorId/status/", buildJsonObject { put("new_status", "Cancelled"); put("message", payload["reason"].str().ifEmpty { "Rejected by restaurant" }) })
             "READY" -> Triple(HttpMethod.POST, "/external/api/v1/orders/$integratorId/status/", buildJsonObject { put("new_status", "Food Ready"); put("message", "Food ready") })
-            "STORE" -> Triple(HttpMethod.POST, "/hub/api/v1/location/", buildJsonObject { put("location_ref_id", ch.storeRef); put("action", if (payload["open"].str() == "true") "enable" else "disable") })
+            "STORE" -> Triple(HttpMethod.POST, "/hub/api/v1/location/", buildJsonObject {
+                put("location_ref_id", ch.storeRef); put("action", if (payload["open"].str() == "true") "enable" else "disable")
+                payload["platform"].str().takeIf { it != "" && it != "ALL" }?.let { put("platforms", JsonArray(listOf(JsonPrimitive(it.lowercase())))) } })
             "ITEMS" -> Triple(HttpMethod.POST, "/hub/api/v1/items/", buildJsonObject { put("location_ref_id", ch.storeRef); put("item_ref_ids", payload["refs"] ?: JsonArray(emptyList())); put("action", if (payload["available"].str() == "true") "enable" else "disable") })
             "MENU" -> Triple(HttpMethod.POST, "/external/api/v1/inventory/locations/${ch.storeRef}/", upCatalogue(payload))
             else -> return "Unknown action $action" to false
         }
-        return send(t, method, ch.apiBase.trimEnd('/') + path, auth, body)
+        return send(t, method, ch.apiBase.trimEnd('/') + path, auth(ch), body)
     }
+
+    override suspend fun check(t: HttpTransport, ch: Channel): String? =
+        send(t, HttpMethod.GET, ch.apiBase.trimEnd('/') + "/hub/api/v1/location/?location_ref_id=" + java.net.URLEncoder.encode(ch.storeRef, "UTF-8"), auth(ch), null).first
 }
 
 /**
- * Tellex generic format: the integrator (or a test harness) posts an [AggOrderDto]-shaped JSON; we call back
- * POST {apiBase}/orders/{integratorId}/status with {"status", "reason", "prepMinutes"} and a Bearer secret.
+ * Tellex generic format: the integrator (or a test harness) posts an [AggOrderDto]-shaped JSON. We call back with a
+ * Bearer secret: POST {apiBase}/orders/{integratorId}/status {"status", "reason", "prepMinutes"}, POST /store, POST /items,
+ * POST /menu (one call per platform, with "platform"), and GET /ping to test the connection.
  */
 class GenericAdapter : Adapter {
     override fun parse(body: JsonObject): Inbound {
@@ -171,16 +197,25 @@ class GenericAdapter : Adapter {
         return Inbound.Ignore
     }
 
+    private fun auth(ch: Channel) = listOf(HeaderKV("Authorization", "Bearer ${ch.secret}"), HeaderKV("Content-Type", "application/json"))
+
     override suspend fun call(t: HttpTransport, ch: Channel, action: String, integratorId: String, payload: JsonObject): Pair<String?, Boolean> {
-        val path = when (action) { "STORE" -> "/store"; "ITEMS" -> "/items"; else -> "/orders/$integratorId/status" }
+        val path = when (action) {
+            "STORE" -> "/store"; "ITEMS" -> "/items"; "MENU" -> "/menu"
+            "ACCEPT", "REJECT", "READY" -> "/orders/$integratorId/status"
+            else -> return "Unknown action $action" to false
+        }
         val body = buildJsonObject { put("status", action); payload.forEach { (k, v) -> put(k, v) } }
-        return send(t, HttpMethod.POST, ch.apiBase.trimEnd('/') + path, listOf(HeaderKV("Authorization", "Bearer ${ch.secret}"), HeaderKV("Content-Type", "application/json")), body)
+        return send(t, HttpMethod.POST, ch.apiBase.trimEnd('/') + path, auth(ch), body)
     }
+
+    override suspend fun check(t: HttpTransport, ch: Channel): String? = send(t, HttpMethod.GET, ch.apiBase.trimEnd('/') + "/ping", auth(ch), null).first
 }
 
 /** Our catalogue (see [Online.catalogue]) in UrbanPiper's inventory shape. To be verified against their sandbox. */
 private fun upCatalogue(c: JsonObject): JsonObject = buildJsonObject {
     put("flush_items", false)
+    put("platform", c["platform"].str().lowercase())
     put("categories", JsonArray((c["categories"] as? JsonArray).orEmpty().map { e -> val o = e.jsonObject
         buildJsonObject { put("ref_id", o["ref"]!!); put("name", o["name"]!!); put("sort_order", o["sort"] ?: JsonPrimitive(0)); put("active", true) } }))
     put("items", JsonArray((c["items"] as? JsonArray).orEmpty().map { e -> val o = e.jsonObject
@@ -192,46 +227,61 @@ private fun upCatalogue(c: JsonObject): JsonObject = buildJsonObject {
             put("item_ref_ids", o["items"] ?: JsonArray(emptyList())); put("active", true) } }))
     put("options", JsonArray((c["options"] as? JsonArray).orEmpty().map { e -> val o = e.jsonObject
         buildJsonObject { put("ref_id", o["ref"]!!); put("title", o["name"]!!); put("price", JsonPrimitive((o["price"].str().toLongOrNull() ?: 0) / 100.0))
-            put("opt_grp_ref_ids", JsonArray(listOf(o["group"] ?: JsonPrimitive("")))); put("available", true) } }))
+            put("opt_grp_ref_ids", JsonArray(listOf(o["group"] ?: JsonPrimitive("")))); put("available", o["available"] ?: JsonPrimitive(true)) } }))
 }
 
-private suspend fun send(t: HttpTransport, m: HttpMethod, url: String, h: List<HeaderKV>, body: JsonObject): Pair<String?, Boolean> = try {
-    val r: HttpResponse = t.execute(HttpRequest(m, url, h, body.toString().toByteArray(), "application/json"))
+private suspend fun send(t: HttpTransport, m: HttpMethod, url: String, h: List<HeaderKV>, body: JsonObject?): Pair<String?, Boolean> = try {
+    val r: HttpResponse = t.execute(HttpRequest(m, url, h, body?.toString()?.toByteArray(), if (body == null) null else "application/json"))
     when {
         r.code in 200..299 -> null to false
+        r.code == 401 || r.code == 403 -> "The integrator refused the keys (HTTP ${r.code}). Check the user name and key." to false
         r.code == 408 || r.code == 429 || r.code >= 500 -> "Integrator busy (HTTP ${r.code})" to true
         else -> "Integrator refused (HTTP ${r.code}): ${r.body.take(160)}" to false
     }
 } catch (e: java.io.IOException) { "Network: ${e.message?.take(100)}" to true }
 
-/** [alerts] is told (outlet, kind) for owner alerts: ORDER_WAITING, CHANNEL_FAILED. */
-class Online(private val db: Db, private val cfg: CloudConfig, private val outlets: Outlets, private val alerts: suspend (UUID, String) -> Unit = { _, _ -> }) {
+/**
+ * Inside a menu change's transaction: tell the platforms an item is on or off (the same switch as "out of stock" at the
+ * counter). Nothing is queued when the outlet has no live Zomato / Swiggy connection.
+ */
+internal fun Tx.queueItemToggle(outlet: UUID, itemIds: Collection<UUID>, available: Boolean, actor: String) {
+    if (itemIds.isEmpty()) return
+    val live = one("""SELECT 1 FROM outlet_channels c JOIN outlets o ON o.id = c.outlet_id WHERE c.outlet_id = ? AND c.enabled
+                      AND ? = ANY(string_to_array(replace(o.addons, ' ', ''), ','))""", outlet, Online.ADDON) { true } == true
+    if (!live) return
+    val codes = query("SELECT code FROM menu_items WHERE id = ANY(?) ORDER BY code", uuids(itemIds)) { it.getString(1) }
+    if (codes.isEmpty()) return
+    update("INSERT INTO agg_outbox(outlet_id, action, payload, actor) VALUES (?, 'ITEMS', ?, ?)", outlet,
+        Tx.Json(buildJsonObject { put("available", available); put("refs", JsonArray(codes.map { JsonPrimitive(it) })) }.toString()), actor.take(60))
+}
+
+/**
+ * Zomato / Swiggy through the restaurant's own integrator account. An incoming order is saved before the webhook is
+ * answered and rings every counter; accepting it creates the POS order and its KOTs in the same transaction, marking it
+ * ready (or the rider picking it up) bills it as paid online. Calls to the integrator go through a retried outbox.
+ * [alerts] is told (outlet, kind) for owner alerts: ORDER_WAITING, CHANNEL_FAILED.
+ */
+class Online(
+    private val db: Db, private val cfg: CloudConfig, private val pos: PosServices, private val devices: Devices,
+    private val alerts: suspend (UUID, String) -> Unit = { _, _ -> },
+) {
     private val log = LoggerFactory.getLogger("online")
     private val box = SecretBoxServer(cfg)
     var transport: HttpTransport = JdkHttpTransport()
     private val adapters = mapOf("URBANPIPER" to UrbanPiperAdapter(), "GENERIC" to GenericAdapter())
 
-    /** Wakes long-polling devices of an outlet when something about its orders changes (this server only; others time out). */
-    private val signals = java.util.concurrent.ConcurrentHashMap<UUID, kotlinx.coroutines.flow.MutableStateFlow<Long>>()
-    private fun signal(outlet: UUID) { signals.computeIfAbsent(outlet) { kotlinx.coroutines.flow.MutableStateFlow(0L) }.update { it + 1 } }
-
-    /** Like [feed], but waits up to [waitSecs] for news when there is none yet (instant delivery without an always-open socket). */
-    suspend fun longPoll(d: DeviceCtx, cursor: String, waitSecs: Int): AggFeed {
-        val flow = signals.computeIfAbsent(d.outletId) { kotlinx.coroutines.flow.MutableStateFlow(0L) }
-        val seen = flow.value
-        val first = feed(d, cursor)
-        if (first.orders.isNotEmpty() || waitSecs <= 0) return first
-        kotlinx.coroutines.withTimeoutOrNull(waitSecs.coerceAtMost(30) * 1000L) { flow.first { it != seen } }
-        return feed(d, cursor)
-    }
-
     companion object {
+        const val ADDON = "ONLINE"
+        val PLATFORMS = listOf("ZOMATO", "SWIGGY")
         val STATES = setOf("NEW", "ACCEPTED", "REJECTED", "READY", "DISPATCHED", "COMPLETED", "CANCELLED", "TIMED_OUT")
         private val FINAL = setOf("REJECTED", "COMPLETED", "CANCELLED", "TIMED_OUT")
-        /** Which device / portal actions are allowed from which state. */
+        /** Which actions are allowed from which state. */
         val NEXT = mapOf("ACCEPT" to setOf("NEW"), "REJECT" to setOf("NEW"), "READY" to setOf("ACCEPTED"))
         val TARGET = mapOf("ACCEPT" to "ACCEPTED", "REJECT" to "REJECTED", "READY" to "READY")
         private val backoff = longArrayOf(5, 15, 30, 60, 120, 300, 600)
+        private const val BILL_FAILED = "Could not bill: "
+        private val storeMap = MapSerializer(String.serializer(), Boolean.serializer())
+        fun platformName(p: String) = when (p) { "ZOMATO" -> "Zomato"; "SWIGGY" -> "Swiggy"; else -> "Online" }
     }
 
     private fun Tx.channel(outlet: UUID): Channel? = one("SELECT * FROM outlet_channels WHERE outlet_id = ?", outlet) {
@@ -239,28 +289,58 @@ class Online(private val db: Db, private val cfg: CloudConfig, private val outle
             it.getBoolean("auto_accept"), it.getInt("auto_accept_secs"), it.getInt("escalate_secs"), it.getInt("prep_minutes"), it.getBoolean("enabled"))
     }
 
-    // ---------------------------------------------------------------- set-up (owner)
+    private fun Tx.addonOn(outlet: UUID): Boolean =
+        one("SELECT addons FROM outlets WHERE id = ?", outlet) { r -> ADDON in r.getString(1).split(',').map { it.trim() } } == true
 
-    suspend fun channel(me: Me, outlet: UUID): ChannelRes? = db.tx(me.scope) {
-        with(outlets) { role(me, outlet) }
-        one("SELECT * FROM outlet_channels WHERE outlet_id = ?", outlet) { r ->
-            ChannelRes(r.getString("provider"), r.getString("api_base"), r.getString("username"), r.getString("secret_enc").isNotEmpty(), r.getString("store_ref"),
-                r.getBoolean("auto_accept"), r.getInt("auto_accept_secs"), r.getInt("escalate_secs"), r.getInt("prep_minutes"), r.getBoolean("enabled"),
-                r.getString("status"), r.getString("status_msg"), hookUrl(r.getString("provider"), outlet))
-        }
+    private fun addonRequired() = ApiError(HttpStatusCode.PaymentRequired, "ADDON_REQUIRED", "Zomato / Swiggy orders are an add-on. Contact your Account Manager to activate it.")
+
+    /** The outlet's live connection, or a clear refusal (add-on off, not connected, switched off). */
+    private fun Tx.liveChannel(outlet: UUID): Channel {
+        if (!addonOn(outlet)) throw addonRequired()
+        val ch = channel(outlet) ?: throw bad("Zomato / Swiggy is not connected for this outlet. Connect it in Integrations on the website.")
+        if (!ch.enabled) throw bad("Zomato / Swiggy is switched off for this outlet.")
+        return ch
     }
+
+    private fun Tx.event(outlet: UUID, orderId: Long, kind: String, actor: String = "", details: String = "", requestId: String = "") =
+        update("INSERT INTO agg_events(outlet_id, order_id, kind, actor, details, request_id) VALUES (?, ?, ?, ?, ?, ?)",
+            outlet, orderId, kind, actor.take(60), details.take(300), requestId)
+
+    private fun Tx.businessOf(outlet: UUID): UUID = one("SELECT business_id FROM outlets WHERE id = ?", outlet) { it.uuid("business_id")!! } ?: throw notFound()
+
+    // ---------------------------------------------------------------- set-up (website)
 
     private fun hookUrl(provider: String, outlet: UUID) = "${cfg.publicUrl}/v1/hooks/${provider.lowercase()}/$outlet"
 
-    suspend fun saveChannel(me: Me, outlet: UUID, r: ChannelReq, ip: String): ChannelRes {
+    private fun channelRes(r: java.sql.ResultSet, outlet: UUID, token: String? = null) = ChannelRes(
+        r.getString("provider"), r.getString("api_base"), r.getString("username"), r.getString("secret_enc").isNotEmpty(), r.getString("store_ref"),
+        r.getBoolean("auto_accept"), r.getInt("auto_accept_secs"), r.getInt("escalate_secs"), r.getInt("prep_minutes"), r.getBoolean("enabled"),
+        r.getString("status"), r.getString("status_msg"), hookUrl(r.getString("provider"), outlet), token,
+        runCatching { json.decodeFromString(storeMap, r.getString("store_open")) }.getOrDefault(emptyMap()),
+        r.getTimestamp("menu_pushed_at")?.time, r.getTimestamp("checked_at")?.time,
+    )
+
+    suspend fun channel(who: Who): ChannelRes? = db.tx(who.scope) {
+        who.requireRead()
+        one("SELECT * FROM outlet_channels WHERE outlet_id = ?", who.outletId) { channelRes(it, who.outletId) }
+    }
+
+    /** Owner only. A new connection (or "new webhook token") returns the token once; only its hash is kept. */
+    suspend fun saveChannel(who: Who.OnWeb, r: ChannelReq): ChannelRes {
+        if (who.role != "OWNER") throw denied("Only the owner can connect Zomato / Swiggy.")
         if (r.provider !in adapters.keys) throw bad("Choose the integrator.")
         val base = r.apiBase.trim().trimEnd('/')
-        if (base.isNotEmpty() && !base.startsWith("https://") && !cfg.dev) throw bad("The integrator address must start with https://")
+        if (base.isEmpty()) throw bad("Enter the integrator's address.")
+        if (!base.startsWith("https://") && !cfg.dev) throw bad("The integrator address must start with https://")
+        if (base.length > 200 || runCatching { java.net.URI(base).host }.getOrNull().isNullOrBlank()) throw bad("Check the integrator address.")
+        if (r.storeRef.isBlank()) throw bad("Enter this outlet's store ID at the integrator.")
         if (r.autoAcceptSecs !in 15..600 || r.escalateSecs !in 10..600 || r.prepMinutes !in 5..120) throw bad("Check the times: auto-accept 15–600 s, alert 10–600 s, preparation 5–120 min.")
+        val outlet = who.outletId
         val token = Secrets.token(24)
-        return db.tx(me.scope) {
-            if (with(outlets) { role(me, outlet) } != "OWNER") throw denied("Only the owner can connect Zomato / Swiggy.")
+        return db.tx(who.scope) {
+            if (!addonOn(outlet)) throw addonRequired()
             val exists = long("SELECT COUNT(*) FROM outlet_channels WHERE outlet_id = ?", outlet) > 0
+            if (!exists && r.secret.isNullOrBlank()) throw bad("Enter the integrator key.")
             val newToken = !exists || r.rotateWebhookToken
             update("""INSERT INTO outlet_channels(outlet_id, provider, api_base, username, secret_enc, store_ref, hook_token_hash, auto_accept, auto_accept_secs, escalate_secs, prep_minutes, enabled)
                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -268,13 +348,27 @@ class Online(private val db: Db, private val cfg: CloudConfig, private val outle
                         secret_enc = CASE WHEN ? THEN EXCLUDED.secret_enc ELSE outlet_channels.secret_enc END, store_ref = EXCLUDED.store_ref,
                         hook_token_hash = CASE WHEN ? THEN EXCLUDED.hook_token_hash ELSE outlet_channels.hook_token_hash END,
                         auto_accept = EXCLUDED.auto_accept, auto_accept_secs = EXCLUDED.auto_accept_secs, escalate_secs = EXCLUDED.escalate_secs,
-                        prep_minutes = EXCLUDED.prep_minutes, enabled = EXCLUDED.enabled, updated_at = now()""",
-                outlet, r.provider, base, r.username.trim().take(80), box.seal(r.secret?.trim().orEmpty()), r.storeRef.trim().take(80), Secrets.sha256("hook:" + token),
-                r.autoAccept, r.autoAcceptSecs, r.escalateSecs, r.prepMinutes, r.enabled, !r.secret.isNullOrBlank(), newToken)
-            audit(me.id, outlet, "CHANNEL_SAVE", "${r.provider} store=${r.storeRef.take(40)} autoAccept=${r.autoAccept}/${r.autoAcceptSecs}s secret=${!r.secret.isNullOrBlank()} newToken=$newToken", ip)
-            ChannelRes(r.provider, base, r.username, true, r.storeRef, r.autoAccept, r.autoAcceptSecs, r.escalateSecs, r.prepMinutes, r.enabled, "NOT_CHECKED", "",
-                hookUrl(r.provider, outlet), if (newToken) token else null)
+                        prep_minutes = EXCLUDED.prep_minutes, enabled = EXCLUDED.enabled, updated_at = now(),
+                        status = CASE WHEN outlet_channels.api_base <> EXCLUDED.api_base OR ? THEN 'NOT_CHECKED' ELSE outlet_channels.status END""",
+                outlet, r.provider, base, r.username.trim().take(80), box.seal(r.secret?.trim().orEmpty().take(500)), r.storeRef.trim().take(80), Secrets.sha256("hook:" + token),
+                r.autoAccept, r.autoAcceptSecs, r.escalateSecs, r.prepMinutes, r.enabled, !r.secret.isNullOrBlank(), newToken, !r.secret.isNullOrBlank())
+            audit(who.accountId, outlet, "CHANNEL_SAVE", "${r.provider} store=${r.storeRef.take(40)} enabled=${r.enabled} autoAccept=${r.autoAccept}/${r.autoAcceptSecs}s secret=${!r.secret.isNullOrBlank()} newToken=$newToken", who.actor.ip)
+            notify(outlet, "online")
+            one("SELECT * FROM outlet_channels WHERE outlet_id = ?", outlet) { channelRes(it, outlet, if (newToken) token else null) }!!
         }
+    }
+
+    /** "Test connection": one signed-in call to the integrator, now. The result is kept as the connection's status. */
+    suspend fun check(who: Who): CheckRes {
+        if (!who.has(Perm.MANAGE_MASTERS)) throw denied("Only an owner or manager can test the connection.")
+        val ch = db.tx(who.scope) { if (!addonOn(who.outletId)) throw addonRequired(); channel(who.outletId) } ?: throw bad("Save the connection first.")
+        val adapter = adapters[ch.provider] ?: throw bad("Unknown integrator.")
+        val err = adapter.check(transport, ch)
+        db.tx(who.scope) {
+            update("UPDATE outlet_channels SET status = ?, status_msg = ?, checked_at = now() WHERE outlet_id = ?", if (err == null) "OK" else "FAILED", err.orEmpty().take(300), who.outletId)
+            notify(who.outletId, "online")
+        }
+        return CheckRes(err == null, err ?: "Connected. The integrator accepted the keys.")
     }
 
     // ---------------------------------------------------------------- webhook
@@ -285,177 +379,346 @@ class Online(private val db: Db, private val cfg: CloudConfig, private val outle
      */
     suspend fun webhook(provider: String, outlet: UUID, token: String, body: String): Int {
         val adapter = adapters[provider.uppercase()] ?: throw notFound()
-        val ok = db.tx(Scope.SYSTEM) { one("SELECT hook_token_hash FROM outlet_channels WHERE outlet_id = ? AND enabled", outlet) { it.getString(1) } }
-        if (ok == null || token.length < 20 || !Secrets.same(ok, Secrets.sha256("hook:$token"))) throw unauth("Bad webhook token.")
+        val row = db.tx(Scope.SYSTEM) {
+            one("SELECT hook_token_hash, provider FROM outlet_channels WHERE outlet_id = ? AND enabled", outlet) { it.getString(1) to it.getString(2) }
+                ?.let { Triple(it.first, it.second, addonOn(outlet)) }
+        }
+        if (row == null || row.second != provider.uppercase() || token.length < 20 || !Secrets.same(row.first, Secrets.sha256("hook:$token"))) throw unauth("Bad webhook token.")
+        if (!row.third) throw addonRequired()
         val raw = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull() ?: throw bad("Not JSON.")
-        return when (val m = adapter.parse(raw)) {
+        return when (val m = runCatching { adapter.parse(raw) }.getOrElse { throw bad("Unreadable order.") }) {
             is Inbound.NewOrder -> db.tx(Scope(outletId = outlet)) {
                 val o = m.order
-                if (o.externalId.isBlank() || o.items.isEmpty()) throw bad("Order without id or items.")
-                val acceptBy = o.acceptBy?.let { Instant.ofEpochMilli(it) } ?: Instant.now().plusSeconds(5 * 60)
+                if (o.externalId.isBlank() || o.externalId.length > 80 || o.items.isEmpty()) throw bad("Order without id or items.")
+                val acceptBy = o.acceptBy?.let { Instant.ofEpochMilli(it) }?.takeIf { it.isAfter(Instant.now()) && it.isBefore(Instant.now().plusSeconds(3600)) }
+                    ?: Instant.now().plusSeconds(5 * 60)
                 val id = one("""INSERT INTO agg_orders(outlet_id, platform, external_id, integrator_id, state, order_json, raw, accept_by)
                                 VALUES (?, ?, ?, ?, 'NEW', ?, ?, ?) ON CONFLICT (outlet_id, platform, external_id) DO NOTHING RETURNING id""",
-                    outlet, o.platform, o.externalId.take(80), m.integratorId.take(80), Tx.Json(json.encodeToString(AggOrderDto.serializer(), o)), Tx.Json(raw.toString()), acceptBy) { it.getLong(1) }
-                if (id != null) update("INSERT INTO agg_events(order_id, kind, details) VALUES (?, 'RECEIVED', ?)", id, "${o.platform} ${o.externalId.take(40)} total=${o.total}")
+                    outlet, o.platform, o.externalId, m.integratorId.take(80), Tx.Json(json.encodeToString(AggOrderDto.serializer(), o)), Tx.Json(raw.toString()), acceptBy) { it.getLong(1) }
+                if (id != null) {
+                    event(outlet, id, "RECEIVED", platformName(o.platform), "${o.externalId.take(40)} total=${o.total} items=${o.items.sumOf { it.qty }}")
+                    notify(outlet, "online")
+                }
                 200
-            }.also { signal(outlet) }
-            is Inbound.Update -> db.tx(Scope(outletId = outlet)) {
-                val row = one("SELECT id, state FROM agg_orders WHERE outlet_id = ? AND (integrator_id = ? OR (platform = ? AND external_id = ?)) LIMIT 1 FOR UPDATE",
-                    outlet, m.integratorId, m.platform, m.externalId) { it.getLong(1) to it.getString(2) } ?: return@tx 200
-                val newState = m.state?.takeIf { it in STATES && row.second !in FINAL }
-                update("""UPDATE agg_orders SET state = COALESCE(?, state),
-                            order_json = order_json || jsonb_build_object('riderName', ?::text, 'riderPhone', ?::text, 'riderStatus', ?::text, 'cancelReason', ?::text),
-                            updated_at = now() WHERE id = ?""", newState, m.riderName.take(60), m.riderPhone.take(20), m.riderStatus.take(30), m.reason.take(200), row.first)
-                update("INSERT INTO agg_events(order_id, kind, details) VALUES (?, ?, ?)", row.first, "UPDATE_" + (newState ?: "INFO"), "${m.riderStatus} ${m.reason}".trim().take(300))
+            }
+            is Inbound.Update -> {
+                val aggId = db.tx(Scope(outletId = outlet)) {
+                    val r = one("SELECT id, state, platform FROM agg_orders WHERE outlet_id = ? AND ((integrator_id <> '' AND integrator_id = ?) OR (platform = ? AND external_id = ?)) ORDER BY id LIMIT 1 FOR UPDATE",
+                        outlet, m.integratorId, m.platform, m.externalId) { Triple(it.getLong(1), it.getString(2), it.getString(3)) } ?: return@tx null
+                    val newState = m.state?.takeIf { it in STATES && r.second !in FINAL && it != r.second }
+                    update("""UPDATE agg_orders SET state = COALESCE(?, state),
+                                order_json = order_json || jsonb_build_object('riderName', ?::text, 'riderPhone', ?::text, 'riderStatus', ?::text, 'cancelReason', ?::text),
+                                updated_at = now() WHERE id = ?""", newState, m.riderName.take(60), m.riderPhone.take(20), m.riderStatus.take(30), m.reason.take(200), r.first)
+                    event(outlet, r.first, "UPDATE_" + (newState ?: "INFO"), platformName(r.third), "${m.riderStatus} ${m.reason}".trim())
+                    notify(outlet, "online")
+                    r.first.takeIf { newState != null }
+                }
+                if (aggId != null) followUp(outlet, aggId)
                 200
-            }.also { signal(outlet) }
+            }
             Inbound.Ignore -> 200
         }
     }
 
-    // ---------------------------------------------------------------- device feed and actions
+    /**
+     * Brings the POS order in line with the platform: cancelled there → cancel the KOTs (with "do not cook" slips);
+     * ready / picked up / delivered → bill it as paid online. Runs in its own transaction so a refusal (e.g. the day
+     * is not started) never loses the platform's news; the reason is shown to staff and the watcher tries again.
+     */
+    private suspend fun followUp(outlet: UUID, aggId: Long) {
+        try {
+            db.tx(Scope(outletId = outlet)) {
+                val (state, platform, reason) = one("SELECT state, platform, order_json->>'cancelReason' AS reason FROM agg_orders WHERE id = ? AND outlet_id = ? FOR UPDATE", aggId, outlet) {
+                    Triple(it.getString("state"), it.getString("platform"), it.getString("reason").orEmpty())
+                } ?: return@tx
+                val orderId = one("SELECT id FROM orders WHERE agg_order_id = ?", aggId) { it.uuid("id")!! } ?: return@tx
+                val till = systemTill(outlet, businessOf(outlet), platformName(platform))
+                when (state) {
+                    "CANCELLED", "TIMED_OUT", "REJECTED" -> {
+                        val why = (if (state == "TIMED_OUT") "Timed out on ${platformName(platform)}" else "Cancelled on ${platformName(platform)}") +
+                            reason.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty() + " - do not cook"
+                        when (with(pos.orders) { cancelOnline(till, orderId, why) }) {
+                            "CANCELLED" -> event(outlet, aggId, "POS_CANCELLED", platformName(platform), why)
+                            "BILLED", "SETTLED" -> if (update("UPDATE agg_orders SET issue = ? WHERE id = ? AND issue NOT LIKE 'Cancelled after billing%'",
+                                    "Cancelled after billing on ${platformName(platform)}. Check the bill; cancel it if the platform will not pay.", aggId) > 0)
+                                event(outlet, aggId, "NEEDS_REVIEW", "", "cancelled after billing")
+                        }
+                    }
+                    "READY", "DISPATCHED", "COMPLETED" -> with(pos.billing) { settleOnline(till, orderId, "agg-bill-$aggId") }?.let { bill ->
+                        update("UPDATE agg_orders SET issue = '' WHERE id = ? AND issue LIKE ?", aggId, "$BILL_FAILED%")
+                        event(outlet, aggId, "BILLED", platformName(platform), bill.toString())
+                    }
+                }
+                notify(outlet, "online")
+            }
+        } catch (e: PosError) {
+            db.tx(Scope(outletId = outlet)) {
+                if (update("UPDATE agg_orders SET issue = ? WHERE id = ? AND issue <> ?", (BILL_FAILED + e.msg.en).take(300), aggId, (BILL_FAILED + e.msg.en).take(300)) > 0) {
+                    event(outlet, aggId, "BILL_FAILED", "", e.msg.en)
+                    notify(outlet, "online")
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- reading
+
+    private val ORDER_SQL = """SELECT a.*, o.id AS pos_id, o.order_no, b.id AS bill_id, b.bill_label
+        FROM agg_orders a LEFT JOIN orders o ON o.agg_order_id = a.id LEFT JOIN bills b ON b.id = o.bill_id AND b.status <> 'VOID'"""
 
     private fun dto(r: java.sql.ResultSet): AggOrderDto {
         val o = json.decodeFromString(AggOrderDto.serializer(), r.getString("order_json"))
         return AggOrderDto(r.getLong("id"), o.platform, o.externalId, r.getString("state"), o.customerName, o.customerPhone, o.address, o.note, o.items, o.subtotal, o.discount,
             o.platformDiscount, o.packaging, o.delivery, o.taxes, o.total, o.paymentMode, r.getTimestamp("received_at").time, r.getTimestamp("accept_by")?.time,
-            o.prepMinutes, r.getString("acted_by"), o.riderName, o.riderPhone, o.riderStatus, o.cancelReason, r.getTimestamp("updated_at").time)
-    }
-
-    /** Orders changed after [cursor] ("<updatedAtMicros>:<id>"), oldest first. The device acknowledges what it saved. */
-    suspend fun feed(d: DeviceCtx, cursor: String): AggFeed = db.tx(d.scope) {
-        if (!d.current) return@tx AggFeed(emptyList(), cursor)
-        val (us, id) = cursor.split(':').let { (it.getOrNull(0)?.toLongOrNull() ?: 0L) to (it.getOrNull(1)?.toLongOrNull() ?: 0L) }
-        val rows = query("""SELECT *, (EXTRACT(EPOCH FROM updated_at) * 1000000)::bigint AS us FROM agg_orders WHERE outlet_id = ?
-                            AND ((EXTRACT(EPOCH FROM updated_at) * 1000000)::bigint, id) > (?, ?) ORDER BY updated_at, id LIMIT 100""", d.outletId, us, id) { dto(it) to "${it.getLong("us")}:${it.getLong("id")}" }
-        AggFeed(rows.map { it.first }, rows.lastOrNull()?.second ?: cursor)
-    }
-
-    suspend fun ack(d: DeviceCtx, ids: List<Long>) = db.tx(d.scope) {
-        ids.take(200).forEach { id ->
-            if (update("UPDATE agg_orders SET device_got_at = now() WHERE id = ? AND outlet_id = ? AND device_got_at IS NULL", id, d.outletId) > 0)
-                update("INSERT INTO agg_events(order_id, kind) VALUES (?, 'DEVICE_GOT')", id)
-        }
+            o.prepMinutes, r.getString("acted_by"), o.riderName, o.riderPhone, o.riderStatus, o.cancelReason, r.getTimestamp("updated_at").time,
+            r.getString("issue"), r.uuid("pos_id")?.toString().orEmpty(), r.getLong("order_no"), r.uuid("bill_id")?.toString().orEmpty(), r.getString("bill_label").orEmpty())
     }
 
     /**
-     * Accept / reject / ready, from the main device (any screen) or the owner portal. Repeats are harmless: an order
-     * already in the wanted state returns that state; a different final state is reported ("already accepted by …").
+     * For a counter (app or browser) and the website: the connection and the orders to act on, newest first, plus the
+     * last 6 hours' finished ones. A counter asking marks new orders as seen (the watcher then knows a person was told).
      */
-    suspend fun act(scope: Scope, outlet: UUID, orderId: Long, r: AggActionReq, actor: String): AggActionRes {
+    suspend fun board(who: Who): OnlineBoard = db.tx(who.scope) {
+        who.requireRead()
+        val outlet = who.outletId
+        val ch = one("SELECT * FROM outlet_channels WHERE outlet_id = ?", outlet) { channelRes(it, outlet) }
+        val on = addonOn(outlet)
+        if (ch == null || !on) return@tx OnlineBoard(connected = false)
+        val orders = query("""$ORDER_SQL WHERE a.outlet_id = ? AND a.received_at > now() - interval '2 days'
+                              AND (a.state IN ('NEW', 'ACCEPTED', 'READY', 'DISPATCHED') OR a.updated_at > now() - interval '6 hours' OR a.issue <> '')
+                              ORDER BY (a.state = 'NEW') DESC, a.received_at DESC LIMIT 200""", outlet) { dto(it) }
+        if (who is Who.OnDevice) orders.filter { it.state == "NEW" }.forEach { o ->
+            if (update("UPDATE agg_orders SET device_got_at = now() WHERE id = ? AND device_got_at IS NULL", o.id) > 0) event(outlet, o.id, "SEEN", who.name)
+        }
+        OnlineBoard(true, ch.enabled, ch.autoAccept, ch.prepMinutes, ch.storeOpen, ch.status, ch.statusMsg, orders)
+    }
+
+    /**
+     * How many new orders wait for an answer: for a counter's alarm, which must ring even on the PIN screen (no staff
+     * signed in), so it needs only the device. Says nothing about the orders themselves.
+     */
+    suspend fun waiting(outlet: UUID): OnlineWaiting = db.tx(Scope(outletId = outlet)) {
+        if (!addonOn(outlet)) return@tx OnlineWaiting()
+        one("""SELECT COUNT(*) AS n, MIN(a.received_at) AS oldest, MIN(a.accept_by) AS accept_by FROM agg_orders a
+               JOIN outlet_channels c ON c.outlet_id = a.outlet_id AND c.enabled
+               WHERE a.outlet_id = ? AND a.state = 'NEW' AND a.received_at > now() - interval '2 hours'""", outlet) {
+            OnlineWaiting(it.getInt("n"), it.getTimestamp("oldest")?.time, it.getTimestamp("accept_by")?.time)
+        } ?: OnlineWaiting()
+    }
+
+    /** The website's order list over a period (most recent first). */
+    suspend fun history(who: Who, from: Instant, to: Instant): List<AggOrderDto> = db.tx(who.scope) {
+        who.requireRead()
+        query("$ORDER_SQL WHERE a.outlet_id = ? AND a.received_at >= ? AND a.received_at < ? ORDER BY a.received_at DESC LIMIT 500", who.outletId, from, to) { dto(it) }
+    }
+
+    private fun call(r: java.sql.ResultSet) = AggCallDto(r.getLong("id"), r.getObject("order_id") as Long?, r.getString("action"), r.getString("status"), r.getInt("attempts"),
+        r.getString("last_error"), r.getTimestamp("created_at").time, r.getTimestamp("done_at")?.time, r.getString("actor"))
+
+    /** One order with its timeline, the calls made for it and exactly what the integrator sent (for disputes). */
+    suspend fun detail(who: Who, id: Long): OnlineDetail = db.tx(who.scope) {
+        who.requireRead()
+        val (o, raw) = one("$ORDER_SQL WHERE a.id = ? AND a.outlet_id = ?", id, who.outletId) { dto(it) to it.getString("raw") } ?: throw notFound("Order not found.")
+        OnlineDetail(o,
+            query("SELECT at, kind, actor, details FROM agg_events WHERE order_id = ? AND outlet_id = ? ORDER BY id", id, who.outletId) {
+                AggEventDto(it.getTimestamp("at").time, it.getString("kind"), it.getString("actor"), it.getString("details"))
+            },
+            query("SELECT * FROM agg_outbox WHERE order_id = ? AND outlet_id = ? ORDER BY id", id, who.outletId) { call(it) },
+            raw.take(200_000))
+    }
+
+    /** Calls to the integrator of the last 7 days, failed ones first. */
+    suspend fun calls(who: Who): List<AggCallDto> = db.tx(who.scope) {
+        who.requireRead()
+        query("""SELECT * FROM agg_outbox WHERE outlet_id = ? AND created_at > now() - interval '7 days'
+                 ORDER BY (status = 'FAILED') DESC, id DESC LIMIT 200""", who.outletId) { call(it) }
+    }
+
+    /** Tries a failed call again (e.g. after the keys were fixed). */
+    suspend fun retryCall(who: Who, callId: Long) = db.tx(who.scope) {
+        if (!who.has(Perm.MANAGE_MASTERS)) throw denied("Only an owner or manager can retry calls.")
+        if (update("UPDATE agg_outbox SET status = 'PENDING', attempts = 0, next_at = now(), last_error = '' WHERE id = ? AND outlet_id = ? AND status = 'FAILED'", callId, who.outletId) == 0)
+            throw bad("This call is not failed.")
+        audit(who.accountId, who.outletId, "ONLINE_CALL_RETRY", "call=$callId", who.actor.ip)
+        notify(who.outletId, "online")
+    }
+
+    // ---------------------------------------------------------------- actions
+
+    /**
+     * Accept / reject / ready from any counter, the browser counter or the website ([who]), or by Tellex itself when
+     * auto-accept is on ([who] null). Accepting creates the POS order and KOTs; ready bills it as paid online; both in
+     * the same transaction as the state change, so the platform is never told something the restaurant did not do.
+     * Repeats are harmless: [AggActionReq.requestId] answers a retry once; an order already in the wanted state returns
+     * that state; another final state is reported ("already accepted by …").
+     */
+    suspend fun act(who: Who?, outlet: UUID, aggId: Long, r: AggActionReq): AggActionRes {
         val target = TARGET[r.action] ?: throw bad("Unknown action.")
         if (r.action == "REJECT" && r.reason.isBlank()) throw bad("Choose a reason to reject.")
-        return db.tx(scope) {
-            val (state, actedBy) = one("SELECT state, acted_by FROM agg_orders WHERE id = ? AND outlet_id = ? FOR UPDATE", orderId, outlet) { it.getString(1) to it.getString(2) } ?: throw notFound("Order not found.")
+        val rid = r.requestId.trim()
+        if (rid.isNotEmpty()) checkRequestId(rid)
+        val perm = if (r.action == "REJECT") Perm.REJECT_ONLINE_ORDER else Perm.ACCEPT_ONLINE_ORDER
+        return db.tx(who?.scope ?: Scope(outletId = outlet)) {
+            if (rid.isNotEmpty()) {
+                lockRequest(outlet, "agg:$rid")
+                if (one("SELECT 1 FROM agg_events WHERE outlet_id = ? AND request_id = ?", outlet, rid) { true } == true)
+                    return@tx AggActionRes(one("SELECT state FROM agg_orders WHERE id = ? AND outlet_id = ?", aggId, outlet) { it.getString(1) } ?: throw notFound("Order not found."))
+            }
+            if (who != null) authorize(devices, who, perm, r.approval)
+            val (state, actedBy) = one("SELECT state, acted_by FROM agg_orders WHERE id = ? AND outlet_id = ? FOR UPDATE", aggId, outlet) { it.getString(1) to it.getString(2) }
+                ?: throw notFound("Order not found.")
             if (state == target) return@tx AggActionRes(state)
             if (state !in NEXT.getValue(r.action))
                 throw ApiError(HttpStatusCode.Conflict, "STATE", when (state) {
                     "ACCEPTED" -> "Already accepted by $actedBy."; "REJECTED" -> "Already rejected by $actedBy."; "TIMED_OUT" -> "The platform timed this order out."
-                    "CANCELLED" -> "The customer or platform cancelled this order."; else -> "This order is $state."
+                    "CANCELLED" -> "The customer or platform cancelled this order."; "NEW" -> "Accept this order first."; else -> "This order is ${state.lowercase()}."
                 })
-            val ch = channel(outlet) ?: throw bad("Zomato / Swiggy is not connected for this outlet.")
+            val ch = liveChannel(outlet)
+            val name = (who?.name?.ifBlank { null } ?: if (who == null) "Auto-accept" else "Owner").take(60)
+            val till = if (who != null) tillOf(devices, who) else systemTill(outlet, businessOf(outlet), "Auto-accept")
+            val dto = one("SELECT order_json FROM agg_orders WHERE id = ?", aggId) { json.decodeFromString(AggOrderDto.serializer(), it.getString(1)) }!!
             val prep = if (r.prepMinutes in 5..120) r.prepMinutes else ch.prepMinutes
-            update("UPDATE agg_orders SET state = ?, acted_by = ?, acted_at = now(), order_json = order_json || jsonb_build_object('prepMinutes', ?::int), updated_at = now() WHERE id = ?",
-                target, actor.take(60), prep, orderId)
-            update("INSERT INTO agg_events(order_id, kind, actor, details) VALUES (?, ?, ?, ?)", orderId, r.action, actor.take(60), (if (r.action == "REJECT") r.reason else "prep=$prep").take(200))
-            update("INSERT INTO agg_outbox(outlet_id, order_id, action, payload) VALUES (?, ?, ?, ?)", outlet, orderId, r.action,
-                Tx.Json(buildJsonObject { put("prepMinutes", prep); put("reason", r.reason.take(200)) }.toString()))
+            var issue: String? = null
+            when (r.action) {
+                "ACCEPT" -> {
+                    val (_, unmatched) = with(pos.orders) { placeOnline(till, dto, aggId, "agg-kot-$aggId") }
+                    if (unmatched.isNotEmpty()) issue = "Not on the menu (check the item codes sent to ${platformName(dto.platform)}): ${unmatched.joinToString()}".take(300)
+                }
+                "READY" -> one("SELECT id FROM orders WHERE agg_order_id = ?", aggId) { it.uuid("id")!! }?.let { orderId ->
+                    with(pos.billing) { settleOnline(till, orderId, "agg-bill-$aggId") }?.let { event(outlet, aggId, "BILLED", name, it.toString()) }
+                }
+            }
+            update("""UPDATE agg_orders SET state = ?, acted_by = CASE WHEN ? = 'READY' THEN acted_by ELSE ? END, acted_at = now(),
+                        order_json = order_json || jsonb_build_object('prepMinutes', ?::int), issue = COALESCE(?, issue), updated_at = now() WHERE id = ?""",
+                target, r.action, name, prep, issue, aggId)
+            event(outlet, aggId, r.action, name, if (r.action == "REJECT") r.reason.take(200) else "prep=$prep", rid)
+            update("INSERT INTO agg_outbox(outlet_id, order_id, action, payload, actor) VALUES (?, ?, ?, ?, ?)", outlet, aggId, r.action,
+                Tx.Json(buildJsonObject { put("prepMinutes", prep); put("reason", r.reason.take(200)) }.toString()), name)
+            notify(outlet, "online")
             AggActionRes(target)
-        }.also { signal(outlet) }
-    }
-
-    suspend fun toggleStore(scope: Scope, outlet: UUID, r: StoreToggleReq, actor: String) = db.tx(scope) {
-        channel(outlet) ?: throw bad("Zomato / Swiggy is not connected for this outlet.")
-        update("INSERT INTO agg_outbox(outlet_id, action, payload) VALUES (?, 'STORE', ?)", outlet, Tx.Json(buildJsonObject { put("open", r.open); put("platform", r.platform) }.toString()))
-        audit(null, outlet, "STORE_TOGGLE", "${r.platform} open=${r.open} by ${actor.take(40)}", "")
-    }
-
-    suspend fun toggleItems(scope: Scope, outlet: UUID, r: ItemToggleReq, actor: String) = db.tx(scope) {
-        if (r.refs.isEmpty() || r.refs.size > 500) throw bad("Choose the items.")
-        channel(outlet) ?: throw bad("Zomato / Swiggy is not connected for this outlet.")
-        update("INSERT INTO agg_outbox(outlet_id, action, payload) VALUES (?, 'ITEMS', ?)", outlet,
-            Tx.Json(buildJsonObject { put("available", r.available); put("refs", JsonArray(r.refs.map { JsonPrimitive(it.take(80)) })) }.toString()))
-        audit(null, outlet, "ITEM_TOGGLE", "${r.refs.size} items available=${r.available} by ${actor.take(40)}", "")
-    }
-
-    /**
-     * The outlet's menu, built from the rows its device uploaded: item codes are the references the platform sends back
-     * with each order (so orders map to our items). Sizes become a required "Size" option group with the size prices.
-     */
-    fun Tx.catalogue(outlet: UUID, platform: String): JsonObject {
-        fun rows(t: String) = query("SELECT data FROM sync_rows WHERE outlet_id = ? AND tbl = ? AND NOT deleted", outlet, t) { json.parseToJsonElement(it.getString(1)).jsonObject }
-        val cats = rows("categories").filter { it["active"].str() != "0" }
-        val items = rows("menu_items").filter { it["active"].str() != "0" }
-        val variants = rows("item_variants").filter { it["active"].str() != "0" }
-        val groups = rows("addon_groups").filter { it["active"].str() != "0" }
-        val addons = rows("addons").filter { it["active"].str() != "0" }
-        val links = rows("item_addon_groups")
-        val priceKey = if (platform == "SWIGGY") "priceSwiggy" else "priceZomato"
-        fun price(o: JsonObject) = (o[priceKey].str().toLongOrNull() ?: o["priceDelivery"].str().toLongOrNull() ?: o["priceDineIn"].str().toLongOrNull() ?: 0)
-        val code = items.associate { it["id"].str() to it["code"].str() }
-        return buildJsonObject {
-            put("categories", JsonArray(cats.map { c -> buildJsonObject { put("ref", "C" + c["id"].str()); put("name", c["name"].str()); put("sort", c["sortOrder"].str().toIntOrNull() ?: 0) } }))
-            put("items", JsonArray(items.map { i -> buildJsonObject { put("ref", i["code"].str()); put("name", i["name"].str()); put("category", "C" + i["categoryId"].str())
-                put("price", price(i)); put("veg", i["isVeg"].str() == "1"); put("available", true) } }))
-            val sizeGroups = variants.groupBy { it["menuItemId"].str() }
-            put("groups", JsonArray(sizeGroups.map { (itemId, _) -> buildJsonObject { put("ref", "S$itemId"); put("name", "Size"); put("min", 1); put("max", 1); put("items", JsonArray(listOfNotNull(code[itemId]).map { JsonPrimitive(it) })) } } +
-                groups.map { g -> buildJsonObject { put("ref", "G" + g["id"].str()); put("name", g["name"].str()); put("min", g["minSelect"].str().toIntOrNull() ?: 0); put("max", g["maxSelect"].str().toIntOrNull() ?: 1)
-                    put("items", JsonArray(links.filter { it["groupId"].str() == g["id"].str() }.mapNotNull { code[it["menuItemId"].str()] }.map { JsonPrimitive(it) })) } }))
-            put("options", JsonArray(variants.map { v -> buildJsonObject { put("ref", "V" + v["id"].str()); put("name", v["name"].str()); put("group", "S" + v["menuItemId"].str()); put("price", price(v)) } } +
-                addons.map { a -> buildJsonObject { put("ref", "A" + a["id"].str()); put("name", a["name"].str()); put("group", "G" + a["groupId"].str()); put("price", a["price"].str().toLongOrNull() ?: 0) } }))
         }
     }
 
-    /** Queues the outlet's current menu for the integrator (one call per platform price list). */
-    suspend fun pushMenu(scope: Scope, outlet: UUID, actor: String): Int = db.tx(scope) {
-        channel(outlet) ?: throw bad("Zomato / Swiggy is not connected for this outlet.")
-        val c = catalogue(outlet, "ZOMATO")
-        if ((c["items"] as JsonArray).isEmpty()) throw bad("The cloud has no menu for this outlet yet. Wait for the upload to finish.")
-        update("INSERT INTO agg_outbox(outlet_id, action, payload) VALUES (?, 'MENU', ?)", outlet, Tx.Json(c.toString()))
-        audit(null, outlet, "MENU_PUSH", "${(c["items"] as JsonArray).size} items by ${actor.take(40)}", "")
-        (c["items"] as JsonArray).size
+    /** Pause or resume taking orders on one platform (or both). Pausing needs the reject permission. */
+    suspend fun toggleStore(who: Who, r: StoreToggleReq) {
+        val platforms = when (r.platform) { "ALL" -> PLATFORMS; in PLATFORMS -> listOf(r.platform); else -> throw bad("Choose Zomato, Swiggy or both.") }
+        db.tx(who.scope) {
+            authorize(devices, who, if (r.open) Perm.ACCEPT_ONLINE_ORDER else Perm.REJECT_ONLINE_ORDER, r.approval)
+            liveChannel(who.outletId)
+            val now = one("SELECT store_open FROM outlet_channels WHERE outlet_id = ? FOR UPDATE", who.outletId) { runCatching { json.decodeFromString(storeMap, it.getString(1)) }.getOrDefault(emptyMap()) }.orEmpty()
+            val next = now + platforms.associateWith { r.open }
+            update("UPDATE outlet_channels SET store_open = ? WHERE outlet_id = ?", Tx.Json(json.encodeToString(storeMap, next)), who.outletId)
+            update("INSERT INTO agg_outbox(outlet_id, action, payload, actor) VALUES (?, 'STORE', ?, ?)", who.outletId,
+                Tx.Json(buildJsonObject { put("open", r.open); put("platform", r.platform) }.toString()), who.name.take(60))
+            posAudit(who, if (r.open) "STORE_RESUME" else "STORE_PAUSE", "outlet", who.outletId, r.platform)
+            notify(who.outletId, "online")
+        }
     }
 
-    suspend fun portalOrders(me: Me, outlet: UUID): List<AggOrderDto> = db.tx(me.scope) {
-        with(outlets) { role(me, outlet) }
-        query("SELECT * FROM agg_orders WHERE outlet_id = ? AND received_at > now() - interval '2 days' ORDER BY received_at DESC LIMIT 200", outlet) { dto(it) }
+    /**
+     * The outlet's menu as sold online: the shared menu with this outlet's overrides, each platform at its own price.
+     * Item codes are the references the platform sends back with each order (so orders map to our items). An item with
+     * sizes is listed at 0 with a required "Size" group carrying the size prices; add-on groups follow.
+     */
+    internal fun Tx.catalogue(outlet: UUID, business: UUID, platform: String): JsonObject {
+        val cats = query("SELECT id, name, sort_order FROM menu_categories WHERE business_id = ? AND active ORDER BY sort_order, name", business) {
+            Triple(it.uuid("id")!!, it.getString("name"), it.getInt("sort_order"))
+        }
+        class Item(val id: UUID, val code: String, val name: String, val cat: UUID, val veg: Boolean, val prices: PriceSet, val available: Boolean)
+        val items = query("""
+            SELECT i.id, i.code, i.name, i.category_id, i.is_veg, COALESCE(s.available, true) AS available,
+                   COALESCE(s.price_dine_in, i.price_dine_in) AS p_dine, COALESCE(s.price_takeaway, i.price_takeaway) AS p_take,
+                   COALESCE(s.price_delivery, i.price_delivery) AS p_del, COALESCE(s.price_swiggy, i.price_swiggy) AS p_swg, COALESCE(s.price_zomato, i.price_zomato) AS p_zom
+            FROM menu_items i JOIN menu_categories c ON c.id = i.category_id LEFT JOIN outlet_item_settings s ON s.item_id = i.id AND s.outlet_id = ?
+            WHERE i.business_id = ? AND i.active AND c.active AND NOT COALESCE(s.hidden, false) ORDER BY c.sort_order, i.sort_order, i.name""", outlet, business) {
+            fun n(c: String) = it.getObject(c)?.let { _ -> it.getLong(c) }
+            Item(it.uuid("id")!!, it.getString("code"), it.getString("name"), it.uuid("category_id")!!, it.getBoolean("is_veg"),
+                PriceSet(it.getLong("p_dine"), n("p_take"), n("p_del"), n("p_swg"), n("p_zom")), it.getBoolean("available"))
+        }
+        val ids = items.map { it.id }
+        val sizes = variants(outlet, ids)
+        val links = if (ids.isEmpty()) emptyList() else query("""SELECT l.item_id, g.id, g.name, g.min_select, g.max_select FROM item_addon_groups l JOIN addon_groups g ON g.id = l.group_id
+                                     WHERE l.item_id = ANY(?) AND g.active AND g.business_id = ? ORDER BY l.sort_order, g.id""", uuids(ids), business) {
+            listOf(it.uuid("item_id")!!, it.uuid("id")!!, it.getString("name"), it.getInt("min_select"), it.getInt("max_select"))
+        }
+        val groupIds = links.map { it[1] as UUID }.toSet()
+        val addons = if (groupIds.isEmpty()) emptyList() else query("SELECT id, group_id, name, price FROM addons WHERE group_id = ANY(?) AND active ORDER BY sort_order, name", uuids(groupIds)) {
+            listOf(it.uuid("id")!!, it.uuid("group_id")!!, it.getString("name"), it.getLong("price"))
+        }
+        val code = items.associate { it.id to it.code }
+        val usedCats = items.map { it.cat }.toSet()
+        return buildJsonObject {
+            put("platform", platform)
+            put("categories", JsonArray(cats.filter { it.first in usedCats }.map { c -> buildJsonObject { put("ref", "C${c.first}"); put("name", c.second); put("sort", c.third) } }))
+            put("items", JsonArray(items.map { i -> buildJsonObject {
+                put("ref", i.code); put("name", i.name); put("category", "C${i.cat}")
+                put("price", if (sizes[i.id].isNullOrEmpty()) i.prices.forType(platform) else 0L); put("veg", i.veg); put("available", i.available)
+            } }))
+            put("groups", JsonArray(sizes.filterValues { it.isNotEmpty() }.map { (itemId, _) -> buildJsonObject {
+                put("ref", "S$itemId"); put("name", "Size"); put("min", 1); put("max", 1); put("items", JsonArray(listOfNotNull(code[itemId]).map { JsonPrimitive(it) }))
+            } } + links.groupBy { it[1] as UUID }.map { (gid, rows) -> buildJsonObject {
+                put("ref", "G$gid"); put("name", rows.first()[2] as String); put("min", rows.first()[3] as Int); put("max", rows.first()[4] as Int)
+                put("items", JsonArray(rows.mapNotNull { code[it[0] as UUID] }.distinct().map { JsonPrimitive(it) }))
+            } }))
+            put("options", JsonArray(sizes.values.flatten().map { v -> buildJsonObject {
+                put("ref", "V${v.id}"); put("name", v.name); put("group", "S${v.itemId}"); put("price", v.prices.forType(platform)); put("available", v.sellable)
+            } } + addons.map { a -> buildJsonObject {
+                put("ref", "A${a[0]}"); put("name", a[2] as String); put("group", "G${a[1]}"); put("price", a[3] as Long); put("available", true)
+            } }))
+        }
     }
 
-    // ---------------------------------------------------------------- background work
+    /** Queues the outlet's menu for the integrator: one call per platform, each with that platform's prices. */
+    suspend fun pushMenu(who: Who): Int = db.tx(who.scope) {
+        authorize(devices, who, Perm.MANAGE_MASTERS, null)
+        liveChannel(who.outletId)
+        val biz = businessOf(who.outletId)
+        val menus = PLATFORMS.map { catalogue(who.outletId, biz, it) }
+        val n = (menus.first()["items"] as JsonArray).size
+        if (n == 0) throw bad("There are no items on sale at this outlet yet.")
+        menus.forEach { update("INSERT INTO agg_outbox(outlet_id, action, payload, actor) VALUES (?, 'MENU', ?, ?)", who.outletId, Tx.Json(it.toString()), who.name.take(60)) }
+        update("UPDATE outlet_channels SET menu_pushed_at = now() WHERE outlet_id = ?", who.outletId)
+        posAudit(who, "MENU_PUSH", "outlet", who.outletId, "$n items to ${PLATFORMS.joinToString()}")
+        notify(who.outletId, "online")
+        n
+    }
+
+    // ---------------------------------------------------------------- background work (one server at a time)
 
     fun start(scope: CoroutineScope) {
-        scope.launch { while (true) { runCatching { drainOutbox() }.onFailure { log.error("outbox", it) }; delay(2_000) } }
-        scope.launch { while (true) { runCatching { watch() }.onFailure { log.error("watch", it) }; delay(5_000) } }
+        scope.launch { while (true) { runCatching { if (db.lease("online-outbox", 30)) drainOutbox() }.onFailure { log.error("outbox", it) }; delay(2_000) } }
+        scope.launch { while (true) { runCatching { if (db.lease("online-watch", 30)) watch() }.onFailure { log.error("watch", it) }; delay(5_000) } }
     }
 
-    /** Sends queued integrator calls; retried with growing gaps; order calls stop mattering once the order is final elsewhere. */
+    /** Sends queued integrator calls; retried with growing gaps; a failure that cannot be fixed by retrying stops and alerts. */
     suspend fun drainOutbox(): Int {
         val due = db.tx(Scope.SYSTEM) {
             query("""UPDATE agg_outbox SET next_at = now() + interval '60 seconds' WHERE id IN (
                        SELECT id FROM agg_outbox WHERE status = 'PENDING' AND next_at <= now() ORDER BY id LIMIT 20 FOR UPDATE SKIP LOCKED)
                      RETURNING id, outlet_id, order_id, action, payload, attempts""") {
                 listOf(it.getLong("id"), it.uuid("outlet_id")!!, it.getObject("order_id") as Long?, it.getString("action"), it.getString("payload"), it.getInt("attempts"))
-            }
+            }.sortedBy { it[0] as Long }
         }
         for (row in due) {
             val id = row[0] as Long; val outlet = row[1] as UUID; val orderId = row[2] as Long?; val action = row[3] as String
             val payload = json.parseToJsonElement(row[4] as String).jsonObject; val attempts = (row[5] as Int) + 1
-            val (ch, integratorId) = db.tx(Scope(outletId = outlet)) { channel(outlet) to (orderId?.let { o -> one("SELECT integrator_id FROM agg_orders WHERE id = ?", o) { it.getString(1) } } ?: "") }
+            val (ch, integratorId) = db.tx(Scope(outletId = outlet)) { channel(outlet)?.takeIf { it.enabled && addonOn(outlet) } to (orderId?.let { o -> one("SELECT integrator_id FROM agg_orders WHERE id = ?", o) { it.getString(1) } } ?: "") }
             val adapter = ch?.let { adapters[it.provider] }
-            val (err, retry) = if (ch == null || adapter == null) "Not connected" to false else adapter.call(transport, ch, action, integratorId, payload)
-            val failedFinal = db.tx(Scope.SYSTEM) {
+            val (err, retry) = if (ch == null || adapter == null) "Zomato / Swiggy is not connected or switched off." to false else adapter.call(transport, ch, action, integratorId, payload)
+            val failedFinal = db.tx(Scope(outletId = outlet)) {
                 when {
                     err == null -> {
                         update("UPDATE agg_outbox SET status = 'DONE', attempts = ?, done_at = now(), last_error = '' WHERE id = ?", attempts, id)
-                        orderId?.let { update("INSERT INTO agg_events(order_id, kind, details) VALUES (?, 'CALL_OK', ?)", it, action) }
+                        orderId?.let { event(outlet, it, "CALL_OK", "", action) }
                         update("UPDATE outlet_channels SET status = 'OK', status_msg = '' WHERE outlet_id = ?", outlet); false
                     }
                     retry && attempts < 30 -> update("UPDATE agg_outbox SET attempts = ?, next_at = now() + (? || ' seconds')::interval, last_error = ? WHERE id = ?",
                         attempts, backoff[(attempts - 1).coerceAtMost(backoff.lastIndex)].toString(), err.take(300), id).let { false }
                     else -> {
                         update("UPDATE agg_outbox SET status = 'FAILED', attempts = ?, last_error = ? WHERE id = ?", attempts, err.take(300), id)
-                        orderId?.let { update("INSERT INTO agg_events(order_id, kind, details) VALUES (?, 'CALL_FAILED', ?)", it, "$action: ${err.take(200)}") }
-                        update("UPDATE outlet_channels SET status = 'FAILED', status_msg = ? WHERE outlet_id = ?", err.take(300), outlet); true
+                        orderId?.let { event(outlet, it, "CALL_FAILED", "", "$action: ${err.take(200)}") }
+                        update("UPDATE outlet_channels SET status = 'FAILED', status_msg = ? WHERE outlet_id = ?", err.take(300), outlet)
+                        notify(outlet, "online"); true
                     }
                 }
             }
@@ -464,27 +727,50 @@ class Online(private val db: Db, private val cfg: CloudConfig, private val outle
         return due.size
     }
 
-    /** Unanswered orders: tell the owner when the tablet has not received one, auto-accept if switched on, mark timeouts. */
+    /**
+     * Unanswered orders: auto-accept when switched on, alert the owner once when nobody has answered in time (whether
+     * or not a counter has it on screen), mark timeouts; and retry POS follow-ups that were refused earlier.
+     */
     suspend fun watch() {
         val rows = db.tx(Scope.SYSTEM) {
-            query("""SELECT o.id, o.outlet_id, o.device_got_at IS NOT NULL AS got, o.alerted_at IS NOT NULL AS alerted, EXTRACT(EPOCH FROM now() - o.received_at) AS age,
-                            o.accept_by < now() AS late, c.auto_accept, c.auto_accept_secs, c.escalate_secs
-                     FROM agg_orders o JOIN outlet_channels c ON c.outlet_id = o.outlet_id WHERE o.state = 'NEW'""") {
-                listOf(it.getLong(1), it.uuid("outlet_id")!!, it.getBoolean("got"), it.getBoolean("alerted"), it.getDouble("age"), it.getBoolean("late"), it.getBoolean("auto_accept"), it.getInt("auto_accept_secs"), it.getInt("escalate_secs"))
+            query("""SELECT o.id, o.outlet_id, o.device_got_at IS NOT NULL AS seen, o.alerted_at IS NOT NULL AS alerted, EXTRACT(EPOCH FROM now() - o.received_at) AS age,
+                            o.accept_by < now() AS late, c.auto_accept, c.auto_accept_secs, c.escalate_secs, o.issue
+                     FROM agg_orders o JOIN outlet_channels c ON c.outlet_id = o.outlet_id WHERE o.state = 'NEW' AND c.enabled ORDER BY o.id LIMIT 500""") {
+                listOf(it.getLong(1), it.uuid("outlet_id")!!, it.getBoolean("seen"), it.getBoolean("alerted"), it.getDouble("age"), it.getBoolean("late"),
+                    it.getBoolean("auto_accept"), it.getInt("auto_accept_secs"), it.getInt("escalate_secs"), it.getString("issue"))
             }
         }
         for (r in rows) {
-            val id = r[0] as Long; val outlet = r[1] as UUID; val got = r[2] as Boolean; val alerted = r[3] as Boolean; val age = r[4] as Double
+            val id = r[0] as Long; val outlet = r[1] as UUID; val seen = r[2] as Boolean; val alerted = r[3] as Boolean; val age = r[4] as Double
             when {
-                r[5] as Boolean -> db.tx(Scope.SYSTEM) {
-                    if (update("UPDATE agg_orders SET state = 'TIMED_OUT', updated_at = now() WHERE id = ? AND state = 'NEW'", id) > 0) update("INSERT INTO agg_events(order_id, kind) VALUES (?, 'TIMED_OUT')", id)
-                }.also { signal(outlet) }
-                r[6] as Boolean && age >= (r[7] as Int) -> runCatching { act(Scope.SYSTEM, outlet, id, AggActionReq("ACCEPT"), "Auto-accept") }
-                !got && !alerted && age >= (r[8] as Int) -> {
-                    db.tx(Scope.SYSTEM) { update("UPDATE agg_orders SET alerted_at = now() WHERE id = ?", id); update("INSERT INTO agg_events(order_id, kind) VALUES (?, 'OWNER_ALERTED')", id) }
+                r[5] as Boolean -> db.tx(Scope(outletId = outlet)) {
+                    if (update("UPDATE agg_orders SET state = 'TIMED_OUT', updated_at = now() WHERE id = ? AND state = 'NEW'", id) > 0) {
+                        event(outlet, id, "TIMED_OUT"); notify(outlet, "online")
+                    }
+                }
+                r[6] as Boolean && age >= (r[7] as Int) && !(r[9] as String).startsWith("Auto-accept failed") -> try {
+                    act(null, outlet, id, AggActionReq("ACCEPT"))
+                } catch (e: PosError) {
+                    db.tx(Scope(outletId = outlet)) {
+                        update("UPDATE agg_orders SET issue = ? WHERE id = ?", "Auto-accept failed: ${e.msg.en}".take(300), id)
+                        event(outlet, id, "AUTO_ACCEPT_FAILED", "", e.msg.en); notify(outlet, "online")
+                    }
+                } catch (e: ApiError) { log.warn("auto-accept $id: ${e.message}") }
+                !alerted && age >= (r[8] as Int) -> {
+                    db.tx(Scope(outletId = outlet)) {
+                        update("UPDATE agg_orders SET alerted_at = now() WHERE id = ?", id)
+                        event(outlet, id, "OWNER_ALERTED", "", if (seen) "shown on a counter but not answered" else "no counter has it on screen")
+                    }
                     alerts(outlet, "ORDER_WAITING")
                 }
             }
         }
+        // the platform moved on but the POS order did not (e.g. the day was not started): try again every round
+        val stuck = db.tx(Scope.SYSTEM) {
+            query("""SELECT a.id, a.outlet_id FROM agg_orders a JOIN orders o ON o.agg_order_id = a.id
+                     WHERE o.status = 'OPEN' AND a.state IN ('READY', 'DISPATCHED', 'COMPLETED', 'CANCELLED', 'TIMED_OUT', 'REJECTED')
+                       AND a.updated_at > now() - interval '2 days' ORDER BY a.id LIMIT 50""") { it.getLong(1) to it.uuid("outlet_id")!! }
+        }
+        stuck.forEach { (id, outlet) -> followUp(outlet, id) }
     }
 }

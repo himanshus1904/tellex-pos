@@ -82,6 +82,21 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  print-helper:
+    name: Windows print helper (tests, Windows build)
+    runs-on: ubuntu-latest
+    defaults:
+      run: { working-directory: print-helper }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: print-helper/go.mod, cache-dependency-path: print-helper/go.sum }
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go test ./...
+      - run: GOOS=windows GOARCH=amd64 go vet ./...
+      - run: GOOS=windows GOARCH=amd64 go build -ldflags "-H windowsgui" -o bin/tellex-print-helper.exe .
+
   image:
     name: Server image builds
     runs-on: ubuntu-latest

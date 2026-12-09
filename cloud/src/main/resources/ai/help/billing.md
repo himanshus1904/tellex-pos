@@ -1,14 +1,14 @@
 # Orders, KOT and bills
-keywords: order, KOT, kitchen ticket, bill, settle, payment, split payment, discount, cancel item, void bill, NC, no charge, parcel, takeaway, delivery, table, bill banana, KOT cancel, बिल, ऑर्डर, छूट
+keywords: order, KOT, kitchen ticket, bill, settle, payment, split payment, discount, cancel item, void bill, NC, no charge, parcel, takeaway, delivery, table, move table, bill banana, KOT cancel, browser counter, बिल, ऑर्डर, छूट
 
 ## Take an order
-Tap a table (dine-in) or choose Takeaway / Delivery from Orders. Add items; items with sizes or add-ons ask for the choice. Send KOT prints the kitchen ticket for the items not yet sent. Waiters can also take orders on their phones.
+On the counter app (or a browser counter) tap a table for dine-in, or start a Takeaway or Delivery order. Add items; items with sizes or add-ons ask for the choice. Send KOT sends the new items to the kitchen screen and prints the kitchen ticket. Waiters take orders on their phones the same way; a tap that is sent twice still makes one KOT.
 
 ## Bill and payment
-Open the order and tap Bill. Choose payment modes (Cash, Card, UPI, Online, Credit, Wallet); a bill can be split across modes. Discounts above the cashier limit need a manager PIN (More → Settings → Billing rules & charges sets the limit).
+Open the order and tap Bill. Choose payment modes (Cash, Card, UPI, Credit, Wallet); one bill can be split across modes. Credit and wallet need a customer. A discount above the cashier's limit needs a manager's approval (the limit is in Website → Billing settings).
 
-## Cancel an item or a bill
-An item already sent to the kitchen is cancelled with a reason; it appears in the Cancelled log on the dashboard and a cancel slip prints in the kitchen. Voiding a paid bill needs permission (and, if set, the owner) and a reason. Cancelled items and voided bills are always kept for audit.
+## Cancel an item or void a bill
+An item already sent to the kitchen is cancelled with a reason; a cancel slip prints in the kitchen and it shows in the dashboard's cancelled list. Voiding a bill needs permission and a reason; credit, wallet and stock are put back. Cancelled items and voided bills are always kept for audit.
 
-## No-charge (NC)
-Complimentary items can be sent as NC with a reason; they are counted separately and not in sales.
+## Move table and no-charge
+Move an order to another table from the order screen (Move table). Complimentary items can be sent as NC (no charge) with a reason; they are counted separately and not in sales.

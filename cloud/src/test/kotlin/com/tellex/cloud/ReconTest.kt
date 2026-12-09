@@ -37,16 +37,16 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 /** Test data: one order as the platform's file would show it, with fees exactly per [rates] unless overridden. */
-private data class L(val ref: String, val day: LocalDate, val item: Long, val status: String = "Delivered", val commission: Long? = null, val tcs: Long = 0, val pack: Long = 20_00)
+internal data class L(val ref: String, val day: LocalDate, val item: Long, val status: String = "Delivered", val commission: Long? = null, val tcs: Long = 0, val pack: Long = 20_00)
 
-private val RATES = Rates(commissionBps = 2000, paymentFeeBps = 180, gstOnFeesBps = 1800, tdsBps = 10, tcsBps = 0, platformPaysGst = true)
-private val IST = ZoneId.of("Asia/Kolkata")
+internal val RATES = Rates(commissionBps = 2000, paymentFeeBps = 180, gstOnFeesBps = 1800, tdsBps = 10, tcsBps = 0, platformPaysGst = true)
+internal val IST = ZoneId.of("Asia/Kolkata")
 
-private fun tax(l: L) = (l.item + l.pack) * 5 / 100
-private fun total(l: L) = l.item + l.pack + tax(l)
+internal fun tax(l: L) = (l.item + l.pack) * 5 / 100
+internal fun total(l: L) = l.item + l.pack + tax(l)
 
 /** CSV the way platforms export it: rupees with decimals, deductions negative. */
-private fun csvOf(lines: List<L>, header: String = "Order ID,Order Date,Order Status,Subtotal,Packaging charge,Taxes,Total customer payable,Commission,Payment mechanism fee,GST on service fee,TDS u/s 194O,TCS,GST paid by platform u/s 9(5),Net payable,UTR"): String {
+internal fun csvOf(lines: List<L>, header: String = "Order ID,Order Date,Order Status,Subtotal,Packaging charge,Taxes,Total customer payable,Commission,Payment mechanism fee,GST on service fee,TDS u/s 194O,TCS,GST paid by platform u/s 9(5),Net payable,UTR"): String {
     fun r(p: Long) = "%d.%02d".format(p / 100, kotlin.math.abs(p % 100))
     val sb = StringBuilder(header).append('\n')
     for (l in lines) {
@@ -214,102 +214,4 @@ internal fun zip(parts: Map<String, String>): ByteArray {
     val bo = ByteArrayOutputStream()
     ZipOutputStream(bo).use { z -> parts.forEach { (n, t) -> z.putNextEntry(ZipEntry(n)); z.write(t.toByteArray()); z.closeEntry() } }
     return bo.toByteArray()
-}
-
-/** Upload → match → issues → re-run → export, through the real API and a real PostgreSQL. */
-class ReconApiTest {
-    private fun cfg() = CloudConfig(CloudTest.url, CloudTest.user, CloudTest.pass, env = "test", adminPhones = setOf("9000000001"), pepper = "test-pepper-test-pepper-test-pepper-00")
-
-    private fun run(block: suspend ApplicationTestBuilder.(CloudApp) -> Unit) {
-        val ok = runCatching { DriverManager.getConnection(CloudTest.url, CloudTest.user, CloudTest.pass).use { true } }.getOrDefault(false)
-        assumeDb(ok, "PostgreSQL not available")
-        DriverManager.getConnection(CloudTest.url, CloudTest.user, CloudTest.pass).use { c -> c.createStatement().use { it.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public;") } }
-        val app = CloudApp(cfg()); app.db.migrate()
-        try { testApplication { application { tellex(app) }; block(app) } } finally { app.db.close() }
-    }
-
-    private fun HttpRequestBuilder.jsonBody(s: String) { contentType(ContentType.Application.Json); setBody(s) }
-    private suspend fun HttpResponse.obj(): JsonObject = json.parseToJsonElement(bodyAsText()).jsonObject
-    private fun JsonObject.s(k: String) = this[k]!!.jsonPrimitive.content
-
-    private suspend fun ApplicationTestBuilder.login(phone: String): String {
-        val otp = client.post("/v1/auth/otp") { jsonBody("""{"phone":"$phone"}""") }.obj().s("testCode")
-        return client.post("/v1/auth/verify") { jsonBody("""{"phone":"$phone","code":"$otp","name":"T"}""") }.obj().s("token")
-    }
-
-    private suspend fun ApplicationTestBuilder.upload(t: String, o: String, bytes: ByteArray, platform: String = "ZOMATO", name: String = "payout.csv") =
-        client.post("/v1/outlets/$o/payout-files?platform=$platform&name=$name") { header("Authorization", "Bearer $t"); setBody(bytes) }
-
-    @Test fun uploadMatchRerunExport() = run {
-        val owner = login("9876543210")
-        val o = client.post("/v1/outlets") { header("Authorization", "Bearer $owner"); jsonBody("""{"name":"Dhaba"}""") }.obj().s("id")
-        val dev = client.post("/v1/outlets/$o/devices") { header("Authorization", "Bearer $owner"); jsonBody("""{"name":"Tablet"}""") }.obj().s("token")
-        val day = LocalDate.now(IST).minusDays(3)
-        val l1 = L("ZMT-1001", day, 450_00, commission = 110_00); val l2 = L("ZMT-1002", day, 300_00); val l3 = L("=HYPERLINK(1)", day, 120_00)
-        fun billRow(k: String, l: L, ref: String) = buildJsonObject {
-            put("t", "bills"); put("k", k); put("op", "U"); put("s", 1)
-            put("d", buildJsonObject {
-                put("id", k.toLong()); put("billLabel", "B$k"); put("status", "PAID"); put("orderType", "ZOMATO"); put("platformRef", ref); put("itemsGross", l.item)
-                put("discount", 0); put("charges", l.pack); put("cgst", tax(l) / 2); put("sgst", tax(l) - tax(l) / 2); put("igst", 0); put("total", total(l))
-                put("createdAt", day.atTime(13, 0).atZone(IST).toInstant().toEpochMilli())
-            })
-        }
-        val card = buildJsonObject {
-            put("t", "rate_cards"); put("k", "1"); put("op", "U"); put("s", 1)
-            put("d", buildJsonObject { put("id", 1); put("platform", "ZOMATO"); put("effectiveFrom", day.minusDays(60).toEpochDay()); put("commissionBps", 2000); put("commissionBase", "AFTER_DISCOUNT_BEFORE_TAX")
-                put("commissionOnPackaging", 1); put("paymentFeeBps", 180); put("fixedFeePerOrder", 0); put("gstOnFeesBps", 1800); put("tdsBps", 10); put("tcsBps", 0); put("platformPaysGst", 1)
-                put("tolerancePerOrder", 100); put("tolerancePerPayout", 1000) })
-        }
-        val push = client.post("/v1/sync/push") { header("Authorization", "Device $dev")
-            jsonBody(buildJsonObject { put("epoch", 1); put("toSeq", 1); put("rows", kotlinx.serialization.json.JsonArray(listOf(billRow("1", l1, "ZMT-1001"), billRow("2", l2, "ZMT 1002"), card))) }.toString()) }
-        assertEquals(HttpStatusCode.OK, push.status)
-        val file = csvOf(listOf(l1, l2, l3)).toByteArray()
-
-        // the add-on must be active
-        assertEquals(HttpStatusCode.PaymentRequired, upload(owner, o, file).status)
-        val admin = login("9000000001")
-        client.post("/v1/admin/outlets/$o/license") { header("Authorization", "Bearer $admin"); jsonBody("""{"plan":"Yearly","addons":"RECON"}""") }
-
-        assertEquals(HttpStatusCode.BadRequest, upload(owner, o, file, platform = "UBER").status)
-        val up = upload(owner, o, file); assertEquals(HttpStatusCode.OK, up.status)
-        val f = up.obj(); val fid = f.s("id")
-        val sum = f["summary"]!!.jsonObject
-        assertEquals("2", sum.s("matched")); assertEquals("3", sum.s("lines"))
-        assertEquals("true", upload(owner, o, file).obj().s("duplicate"))          // same file twice: one copy
-
-        val detail = client.get("/v1/outlets/$o/payout-files/$fid") { header("Authorization", "Bearer $owner") }.obj()
-        val issues = detail["issues"]!!.jsonArray.map { it.jsonObject }
-        assertEquals(setOf("COMMISSION_WRONG" to "ZMT-1001", "MISSING_IN_POS" to "=HYPERLINK(1)"), issues.map { it.s("category") to it.s("orderRef") }.toSet())
-
-        // mark one raised; a re-run keeps it
-        val iid = issues.first { it.s("category") == "COMMISSION_WRONG" }.s("id")
-        assertEquals(HttpStatusCode.BadRequest, client.post("/v1/outlets/$o/recon-issues/$iid") { header("Authorization", "Bearer $owner"); jsonBody("""{"status":"MAYBE"}""") }.status)
-        client.post("/v1/outlets/$o/recon-issues/$iid") { header("Authorization", "Bearer $owner"); jsonBody("""{"status":"RAISED","note":"Ticket 42"}""") }
-        assertEquals(HttpStatusCode.OK, client.post("/v1/outlets/$o/payout-files/$fid/rerun") { header("Authorization", "Bearer $owner") }.status)
-        val again = client.get("/v1/outlets/$o/payout-files/$fid") { header("Authorization", "Bearer $owner") }.obj()["issues"]!!.jsonArray.map { it.jsonObject }
-        val kept = again.first { it.s("category") == "COMMISSION_WRONG" }
-        assertEquals("RAISED", kept.s("status")); assertEquals("Ticket 42", kept.s("note"))
-
-        // export opens safely in Excel
-        val csv = client.get("/v1/outlets/$o/payout-files/$fid/export") { header("Authorization", "Bearer $owner") }
-        assertEquals(HttpStatusCode.OK, csv.status)
-        assertTrue(csv.headers["Content-Disposition"]!!.startsWith("attachment"))
-        val text = csv.bodyAsText()
-        assertTrue(text.contains("commission wrong")); assertTrue(text.contains("'=HYPERLINK(1)")); assertFalse(text.contains(",=HYPERLINK"))
-
-        // the same orders in an Excel file are read the same way
-        val x = upload(owner, o, xlsx(csvOf(listOf(l1, l2, l3)), dateAsSerial = true), name = "payout.xlsx").obj()
-        assertEquals("2", x["summary"]!!.jsonObject.s("matched"))
-
-        // other restaurants see nothing; managers cannot delete
-        val stranger = login("9822222222")
-        assertEquals(HttpStatusCode.NotFound, client.get("/v1/outlets/$o/payout-files/$fid") { header("Authorization", "Bearer $stranger") }.status)
-        val mgr = login("9811111111")
-        client.post("/v1/outlets/$o/members") { header("Authorization", "Bearer $owner"); jsonBody("""{"phone":"9811111111","role":"MANAGER"}""") }
-        assertEquals(HttpStatusCode.OK, client.get("/v1/outlets/$o/payout-files") { header("Authorization", "Bearer $mgr") }.status)
-        assertEquals(HttpStatusCode.Forbidden, client.delete("/v1/outlets/$o/payout-files/$fid") { header("Authorization", "Bearer $mgr") }.status)
-        assertEquals(HttpStatusCode.OK, client.delete("/v1/outlets/$o/payout-files/$fid") { header("Authorization", "Bearer $owner") }.status)
-        assertEquals(1, json.parseToJsonElement(client.get("/v1/outlets/$o/payout-files") { header("Authorization", "Bearer $owner") }.bodyAsText()).jsonArray.size)
-        assertEquals(HttpStatusCode.NotFound, client.get("/v1/outlets/$o/payout-files/$fid") { header("Authorization", "Bearer $owner") }.status)
-    }
 }

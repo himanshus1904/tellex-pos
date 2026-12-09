@@ -99,6 +99,20 @@ class Tenancy(private val db: Db, private val cfg: CloudConfig) {
         return role
     }
 
+    /**
+     * The outlets of [business] the caller may read, with their role there: all of them for a member with every outlet
+     * (and for Tellex support, audited by [requireBusiness]); else only the outlets they were given.
+     */
+    fun Tx.visibleOutlets(me: Me, business: UUID): Pair<String, List<UUID>> {
+        val role = requireBusiness(me, business)
+        val all = role == Roles.SUPPORT ||
+            one("SELECT all_outlets FROM business_members WHERE business_id = ? AND account_id = ?", business, me.id) { it.getBoolean(1) } == true
+        val ids = if (all) query("SELECT id FROM outlets WHERE business_id = ? ORDER BY created_at", business) { it.uuid("id")!! }
+            else query("""SELECT o.id FROM outlets o JOIN outlet_members m ON m.outlet_id = o.id AND m.account_id = ?
+                          WHERE o.business_id = ? ORDER BY o.created_at""", me.id, business) { it.uuid("id")!! }
+        return role to ids
+    }
+
     fun Tx.outletState(outlet: UUID): OutletState =
         one("""SELECT o.business_id, o.name, o.status, o.plan_expires, o.timezone, b.status AS bstatus FROM outlets o JOIN businesses b ON b.id = o.business_id WHERE o.id = ?""", outlet) {
             OutletState(it.uuid("business_id")!!, it.getString("name"), it.getString("status"), it.getString("bstatus"), it.getDate("plan_expires")?.toLocalDate(), it.getString("timezone"))

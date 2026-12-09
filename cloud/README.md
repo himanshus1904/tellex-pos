@@ -41,6 +41,8 @@ Migrations in `src/main/resources/db/V*.sql` are applied on start, once each, un
 | `TELLEX_AI_PROVIDER` | | `gemini` (default). `fake` is a scripted model for demos, allowed only with `TELLEX_ENV=dev`. |
 | `TELLEX_AI_MODEL`, `TELLEX_AI_MODEL_FAST` | | Main model (default `gemini-3.8-flash`) and helper model (default `gemini-3.5-flash-lite`). |
 | `TELLEX_AI_ENABLED` | | `0` switches the assistant off for everyone (kill switch). |
+| `TELLEX_AI_TIMEOUT_SECONDS` | | Longest one answer may take (default 90, 15–300). |
+| `TELLEX_AI_BASE_URL` | | Model API address (https only; default Google's). |
 | `TELLEX_SUPPORT_WHATSAPP` | | Account Manager WhatsApp number offered in the chat when the assistant cannot help. |
 | `PORT` | | Default 8080. |
 

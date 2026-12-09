@@ -14,7 +14,9 @@ enum class MsgChannel(val label: String) { WHATSAPP("WhatsApp"), RCS("RCS"), SMS
 enum class MsgEvent(val label: L, val vars: List<String>, val defaultText: String, val ttlMinutes: Int, val toOwner: Boolean = false) {
     BILL_PAID(
         L("Bill after payment", "भुगतान के बाद बिल"),
-        listOf("customer", "restaurant", "bill", "amount", "amount_inr", "date", "time", "link"),
+        // {link}: the bill's page (WhatsApp / RCS). SMS templates (DLT: 30 characters per variable) keep the address as fixed
+        // text and use only {link_id}, e.g. "https://<your domain>/b/{link_id}".
+        listOf("customer", "restaurant", "bill", "amount", "amount_inr", "date", "time", "link", "link_id"),
         "Dear {customer}, thank you for visiting {restaurant}. Bill {bill} for Rs {amount} is paid.", 12 * 60,
     ),
     ORDER_READY(

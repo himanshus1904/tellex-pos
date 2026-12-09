@@ -48,6 +48,13 @@ class PosApi @Inject constructor(private val cloud: Cloud) {
     suspend fun reprintKot(kotId: UUID) = cloud.postEmpty("/v1/pos/kots/$kotId/reprint")
     suspend fun setAvailable(itemId: UUID, available: Boolean) = cloud.postOk("/v1/pos/items/$itemId/available", AvailableReq(available))
 
+    // ---------------------------------------------------------------- Zomato / Swiggy
+    /** Needs only the device (rings on the PIN screen too). */
+    suspend fun onlineWaiting(): OnlineWaiting = cloud.get("/v1/device/online-waiting")
+    suspend fun onlineBoard(): OnlineBoard = cloud.get("/v1/pos/online")
+    suspend fun onlineAction(aggId: Long, r: AggActionReq): AggActionRes = cloud.post("/v1/pos/online/$aggId/action", r)
+    suspend fun onlineStore(r: StoreToggleReq) = cloud.postOk("/v1/pos/online/store", r)
+
     // ---------------------------------------------------------------- bills
     suspend fun preview(r: PreviewReq): PreviewRes = cloud.post("/v1/pos/bills/preview", r)
     suspend fun createBill(r: CreateBillReq): IdRes = cloud.post("/v1/pos/bills", r)
@@ -65,6 +72,8 @@ class PosApi @Inject constructor(private val cloud: Cloud) {
     suspend fun openDay(cash: Long) = cloud.postOk("/v1/pos/day/open", DayOpenReq(cash))
     suspend fun closeDay(counted: Long, note: String): DaySummary = cloud.post("/v1/pos/day/close", DayCloseReq(counted, note))
     suspend fun xReport() = cloud.postEmpty("/v1/pos/day/x-report")
+    suspend fun dashboard(period: String?): DashboardV2 = cloud.get("/v1/pos/dashboard" + (period?.let { "?period=${enc(it)}" } ?: ""))
+    suspend fun report(type: String, from: Long, to: Long): ReportTable = cloud.get("/v1/pos/reports/${enc(type)}?from=$from&to=$to")
 
     // ---------------------------------------------------------------- customers, expenses
     suspend fun customers(q: String): List<CustomerRow> = cloud.get("/v1/pos/customers?q=${enc(q)}", ListSerializer(CustomerRow.serializer()))

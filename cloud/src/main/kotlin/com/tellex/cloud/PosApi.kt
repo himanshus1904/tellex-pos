@@ -15,6 +15,8 @@ import com.tellex.cloud.pos.PrinterIn
 import com.tellex.cloud.pos.TableIn
 import com.tellex.cloud.pos.VariantIn
 import com.tellex.cloud.pos.Who
+import com.tellex.cloud.pos.requireRead
+import io.ktor.http.withCharset
 import com.tellex.pos.core.BillLine
 import com.tellex.pos.core.ChargeLine
 import com.tellex.pos.core.Discount
@@ -56,6 +58,7 @@ internal fun DiscountIn.toCore(): Discount = when (kind) {
 @Serializable data class RiderReq(val id: UUID? = null, val name: String, val phone: String = "", val active: Boolean = true)
 @Serializable data class SampleReq(val withMenu: Boolean = true, val tables: Int = 10)
 @Serializable data class FloorSetup(val areas: List<com.tellex.cloud.pos.AreaRow>, val tables: List<com.tellex.cloud.pos.TableRow>)
+@Serializable data class IdCount(val items: Int)
 @Serializable data class LedgerRes(val opening: Long, val rows: List<com.tellex.cloud.pos.LedgerRow>)
 
 private fun List<PayReq>.toPays() = map { PayIn(it.mode, it.amount, it.reference.trim().take(60), it.customerId) }
@@ -75,6 +78,8 @@ fun Route.posApi(app: CloudApp, limited: suspend ApplicationCall.(suspend () -> 
     suspend fun ApplicationCall.web(): Who.OnWeb = Who.web(app.db, app.tenancy, app.auth.me(this), uuidParam("id"), ip())
     suspend fun ApplicationCall.webRead(): Who.OnWeb = Who.webReader(app.db, app.tenancy, app.auth.me(this), uuidParam("id"), ip())
     fun ApplicationCall.uuid(name: String): UUID = uuidParam(name)
+    fun ApplicationCall.fileId(): Long = parameters["fid"]?.toLongOrNull()?.takeIf { it > 0 } ?: throw notFound()
+    fun ApplicationCall.aggId(): Long = parameters["aid"]?.toLongOrNull()?.takeIf { it > 0 } ?: throw notFound()
     fun ApplicationCall.range(): Pair<Instant, Instant> {
         val to = request.queryParameters["to"]?.toLongOrNull()?.let { Instant.ofEpochMilli(it) } ?: Instant.now()
         val from = request.queryParameters["from"]?.toLongOrNull()?.let { Instant.ofEpochMilli(it) } ?: to.minus(Duration.ofDays(1))
@@ -200,6 +205,17 @@ fun Route.posApi(app: CloudApp, limited: suspend ApplicationCall.(suspend () -> 
     post("/v1/pos/items/{iid}/available") { call.limited { S.setup.setAvailable(call.staff(), call.uuid("iid"), call.receiveJson<AvailableReq>(1024).available) } }
     get("/v1/pos/stock") { call.limited { S.stock.current(call.staff()).toJson() } }
 
+    // ---- Zomato / Swiggy at the counter
+    get("/v1/device/online-waiting") {
+        call.limited { app.online.waiting(app.devices.device(call, call.ip(), "COUNTER", "POS_WEB").outletId).toJson() }
+    }
+    get("/v1/pos/online") { call.limited { app.online.board(call.staff()).toJson() } }
+    get("/v1/pos/online/{aid}") { call.limited { app.online.detail(call.staff(), call.aggId()).toJson() } }
+    post("/v1/pos/online/{aid}/action") {
+        call.limited { val w = call.staff(); app.online.act(w, w.outletId, call.aggId(), call.receiveJson<AggActionReq>(8192)).toJson() }
+    }
+    post("/v1/pos/online/store") { call.limited { app.online.toggleStore(call.staff(), call.receiveJson<StoreToggleReq>(4096)) } }
+
     get("/v1/pos/print/problems") { call.limited { S.print.problems(call.staff()).toJson() } }
     post("/v1/pos/print/{jid}/retry") { call.limited { S.print.retry(call.staff(), call.uuid("jid")) } }
     post("/v1/pos/print/{jid}/cancel") { call.limited { S.print.cancel(call.staff(), call.uuid("jid")) } }
@@ -242,6 +258,7 @@ fun Route.posApi(app: CloudApp, limited: suspend ApplicationCall.(suspend () -> 
     }
 
     post("/v1/print/claim") { call.limited { S.print.claim(app.devices.device(call, call.ip(), *com.tellex.cloud.pos.PrintJobs.STATION_KINDS.toTypedArray())).toJson() } }
+    post("/v1/print/printers") { call.limited { S.print.reportPrinters(app.devices.device(call, call.ip(), "PRINTER"), call.receiveJson<StationPrintersReq>(16_384).names) } }
     post("/v1/print/{jid}/done") {
         call.limited { val r = call.receiveJson<DoneReq>(2048); S.print.done(app.devices.device(call, call.ip()), call.uuid("jid"), r.ok, r.error) }
     }
@@ -321,6 +338,64 @@ fun Route.posApi(app: CloudApp, limited: suspend ApplicationCall.(suspend () -> 
 
     // ================================================================ website: live views, customers, money
 
+    // ---- Zomato / Swiggy (Integrations on the website)
+    // ---- SMS / WhatsApp messages (owner, manager)
+    get("/v1/outlets/{id}/messages/setup") { call.limited { app.messages.setup(call.webRead()).toJson() } }
+    post("/v1/outlets/{id}/messages/connection") { call.limited { app.messages.saveConnection(call.web(), call.receiveJson<MsgConnectionReq>(32 * 1024)) } }
+    post("/v1/outlets/{id}/messages/check") { call.limited { app.messages.check(call.web(), call.receiveJson<MsgCheckReq>(1024)).toJson() } }
+    post("/v1/outlets/{id}/messages/event") { call.limited { app.messages.saveEvent(call.web(), call.receiveJson<MsgEventReq>(2048)) } }
+    post("/v1/outlets/{id}/messages/template") { call.limited { app.messages.saveTemplate(call.web(), call.receiveJson<MsgTemplateDto>(8192)) } }
+    get("/v1/outlets/{id}/messages/log") {
+        call.limited { app.messages.messageLog(call.webRead(), call.request.queryParameters["status"], call.request.queryParameters["before"]?.toLongOrNull()).toJson() }
+    }
+    post("/v1/outlets/{id}/messages/{mid}/resend") { call.limited { app.messages.resend(call.web(), call.parameters["mid"]?.toLongOrNull() ?: throw notFound()) } }
+    post("/v1/outlets/{id}/messages/inbound-token") { call.limited { app.messages.newInboundToken(call.web()).toJson() } }
+
+    // ---- Zomato / Swiggy payouts: cycles, rate cards, recorded payouts (level 1) and the payout file check (level 2, add-on)
+    get("/v1/outlets/{id}/payouts/setup") { call.limited { S.settlements.setup(call.webRead()).toJson() } }
+    post("/v1/outlets/{id}/payouts/cycle") { call.limited { S.settlements.saveCycle(call.web(), call.receiveJson(4096)) } }
+    post("/v1/outlets/{id}/payouts/rate-cards") { call.limited { IdRes(S.settlements.saveRateCard(call.web(), call.receiveJson(4096))).toJson() } }
+    delete("/v1/outlets/{id}/payouts/rate-cards/{rid}") { call.limited { S.settlements.deleteRateCard(call.web(), call.uuid("rid")) } }
+    get("/v1/outlets/{id}/payouts/cycles") {
+        call.limited { S.settlements.cycles(call.webRead(), call.request.queryParameters["platform"].orEmpty(), call.request.queryParameters["weeks"]?.toIntOrNull() ?: 8).toJson() }
+    }
+    get("/v1/outlets/{id}/payouts/cycle-orders") {
+        call.limited { S.settlements.cycleOrders(call.webRead(), call.request.queryParameters["platform"].orEmpty(), call.request.queryParameters["start"].orEmpty()).toJson() }
+    }
+    get("/v1/outlets/{id}/payouts") { call.limited { S.settlements.payouts(call.webRead(), call.request.queryParameters["platform"]).toJson() } }
+    post("/v1/outlets/{id}/payouts") { call.limited { IdRes(S.settlements.record(call.web(), call.receiveJson(8192))).toJson() } }
+    post("/v1/outlets/{id}/payouts/{pid}/void") { call.limited { S.settlements.void(call.web(), call.uuid("pid"), call.receiveJson<ReasonReq>(4096).reason) } }
+    // the payout file is the raw request body
+    post("/v1/outlets/{id}/payout-files") {
+        call.limited {
+            app.recon.upload(call.web(), call.request.queryParameters["platform"].orEmpty(), call.request.queryParameters["name"].orEmpty(), call.bodyBytes(Recon.MAX_BYTES)).toJson()
+        }
+    }
+    get("/v1/outlets/{id}/payout-files") { call.limited { app.recon.files(call.webRead()).toJson() } }
+    get("/v1/outlets/{id}/payout-files/{fid}") { call.limited { app.recon.detail(call.webRead(), call.fileId()).toJson() } }
+    get("/v1/outlets/{id}/payout-files/{fid}/export") { call.limited { app.recon.export(call.webRead(), call.fileId()) } }
+    post("/v1/outlets/{id}/payout-files/{fid}/rerun") { call.limited { app.recon.rerun(call.web(), call.fileId()).toJson() } }
+    delete("/v1/outlets/{id}/payout-files/{fid}") { call.limited { app.recon.delete(call.web(), call.fileId()) } }
+    post("/v1/outlets/{id}/recon-issues/{iid}") {
+        call.limited { app.recon.updateIssue(call.web(), call.parameters["iid"]?.toLongOrNull() ?: throw notFound(), call.receiveJson(4096)) }
+    }
+
+    get("/v1/outlets/{id}/online") { call.limited { app.online.board(call.webRead()).toJson() } }
+    get("/v1/outlets/{id}/online/orders") { call.limited { val (f, t) = call.range(); app.online.history(call.webRead(), f, t).toJson() } }
+    get("/v1/outlets/{id}/online/orders/{aid}") { call.limited { app.online.detail(call.webRead(), call.aggId()).toJson() } }
+    post("/v1/outlets/{id}/online/orders/{aid}/action") {
+        call.limited { val w = call.web(); app.online.act(w, w.outletId, call.aggId(), call.receiveJson<AggActionReq>(8192)).toJson() }
+    }
+    get("/v1/outlets/{id}/online/channel") { call.limited { app.online.channel(call.webRead())?.toJson() ?: "null" } }
+    post("/v1/outlets/{id}/online/channel") { call.limited { app.online.saveChannel(call.web(), call.receiveJson<ChannelReq>(8192)).toJson() } }
+    post("/v1/outlets/{id}/online/check") { call.limited { app.online.check(call.web()).toJson() } }
+    post("/v1/outlets/{id}/online/store") { call.limited { app.online.toggleStore(call.web(), call.receiveJson<StoreToggleReq>(4096)) } }
+    post("/v1/outlets/{id}/online/menu-push") { call.limited { IdCount(app.online.pushMenu(call.web())).toJson() } }
+    get("/v1/outlets/{id}/online/calls") { call.limited { app.online.calls(call.webRead()).toJson() } }
+    post("/v1/outlets/{id}/online/calls/{cid}/retry") {
+        call.limited { app.online.retryCall(call.web(), call.parameters["cid"]?.toLongOrNull() ?: throw notFound()) }
+    }
+
     get("/v1/outlets/{id}/floor") { call.limited { S.screens.floor(call.webRead()).toJson() } }
     get("/v1/outlets/{id}/orders/{oid}") { call.limited { S.screens.order(call.webRead(), call.uuid("oid")).toJson() } }
     get("/v1/outlets/{id}/bills") {
@@ -368,14 +443,81 @@ fun Route.posApi(app: CloudApp, limited: suspend ApplicationCall.(suspend () -> 
     get("/v1/outlets/{id}/stock") { call.limited { S.stock.current(call.webRead()).toJson() } }
     get("/v1/outlets/{id}/stock/{iid}") { call.limited { S.stock.history(call.webRead(), call.uuid("iid")).toJson() } }
     post("/v1/outlets/{id}/stock") { call.limited { val r = call.receiveJson<StockReq>(4096); S.stock.adjust(call.web(), r.itemId, r.qty, r.type, r.reason) } }
+
+    // ================================================================ dashboard and reports
+
+    fun ApplicationCall.reportType(): ReportType =
+        runCatching { ReportType.valueOf(parameters["type"].orEmpty()) }.getOrNull() ?: throw notFound("Unknown report.")
+
+    /** The outlets a website report covers: `outlets=all` (default) or a list, each one the caller may read. */
+    suspend fun ApplicationCall.reportOutlets(): Pair<Me, List<UUID>> {
+        val me = app.auth.me(this)
+        val (role, ids) = app.db.tx(me.webScope) { with(app.tenancy) { visibleOutlets(me, uuid("bid")) } }
+        if (role != Roles.SUPPORT && !Who.webHas(role, Perm.VIEW_REPORTS)) throw denied("Your role cannot see reports.")
+        val want = request.queryParameters["outlets"].orEmpty().trim()
+        val chosen = if (want.isEmpty() || want == "all") ids
+            else want.split(',').map { runCatching { UUID.fromString(it.trim()) }.getOrNull() ?: throw bad("Unknown outlet.") }.distinct()
+                .onEach { if (it !in ids) throw notFound("Outlet not found.") }
+        if (chosen.isEmpty()) throw notFound("No outlets yet.")
+        if (chosen.size > 100) throw bad("Choose at most 100 outlets.")
+        return me to chosen
+    }
+
+    suspend fun ApplicationCall.respondReport(t: ReportTable): Any = when (request.queryParameters["format"]) {
+        null, "", "json" -> t.toJson()
+        "csv" -> Raw("\uFEFF" + S.reports.csv(t), io.ktor.http.ContentType.Text.CSV.withCharset(Charsets.UTF_8), "${t.type.lowercase()}.csv")
+        "xlsx" -> RawBytes(Xlsx.report(t), io.ktor.http.ContentType("application", "vnd.openxmlformats-officedocument.spreadsheetml.sheet"), "${t.type.lowercase()}.xlsx")
+        else -> throw bad("Unknown format.")
+    }
+
+    get("/v1/reports/catalog") { call.limited { ReportCatalog.all().toJson() } }
+
+    // the counter: the day's dashboard (managers) and the cashier's few reports for this outlet
+    get("/v1/pos/dashboard") {
+        call.limited {
+            val w = call.staff(); w.requireRead(Perm.VIEW_REPORTS)
+            S.dashboards.forDay(w.scope, w.outletId, call.request.queryParameters["period"]).toJson()
+        }
+    }
+    get("/v1/pos/reports/{type}") {
+        call.limited {
+            val w = call.staff(); val type = call.reportType()
+            if (!w.has(Perm.VIEW_REPORTS) && !(type.cashier && (w.has(Perm.BILL_AND_PAY) || w.has(Perm.MANAGE_DAY))))
+                throw denied("${Perm.VIEW_REPORTS.label.en}: your role cannot see this report.")
+            val (from, to) = call.range()
+            S.reports.run(w.scope, type, listOf(w.outletId), from.toEpochMilli(), to.toEpochMilli()).toJson()
+        }
+    }
+
+    // the website: one outlet's day, or a date range over the business's outlets
+    get("/v1/outlets/{id}/dashboard") {
+        call.limited {
+            val w = call.webRead(); w.requireRead(Perm.VIEW_REPORTS)
+            S.dashboards.forDay(w.scope, w.outletId, call.request.queryParameters["period"]).toJson()
+        }
+    }
+    get("/v1/businesses/{bid}/dashboard") {
+        call.limited {
+            val (me, outlets) = call.reportOutlets(); val (from, to) = call.range()
+            S.dashboards.forRange(me.webScope, outlets, from.toEpochMilli(), to.toEpochMilli()).toJson()
+        }
+    }
+    get("/v1/businesses/{bid}/reports/{type}") {
+        call.limited {
+            val type = call.reportType(); val (me, outlets) = call.reportOutlets(); val (from, to) = call.range()
+            call.respondReport(S.reports.run(me.webScope, type, outlets, from.toEpochMilli(), to.toEpochMilli()))
+        }
+    }
 }
 
 /** The POS services, wired together: their follow-ups write print jobs and live pings. */
-class PosServices(db: Db, devices: Devices) {
+class PosServices(db: Db, devices: Devices, messages: Messages? = null, publicUrl: String = "") {
     val print = com.tellex.cloud.pos.PrintJobs(db)
     lateinit var day: com.tellex.cloud.pos.Day
         private set
-    val events = com.tellex.cloud.pos.CloudEvents(print) { day }
+    val events: com.tellex.cloud.pos.PosEvents = com.tellex.cloud.pos.CloudEvents(print) { day }.let { printing ->
+        if (messages == null) printing else AllEvents(printing, MessageEvents(messages, publicUrl) { day })
+    }
     val orders = com.tellex.cloud.pos.Orders(db, devices, events)
     val billing = com.tellex.cloud.pos.Billing(db, devices, events)
     val customers = com.tellex.cloud.pos.Customers(db, devices, events)
@@ -385,5 +527,8 @@ class PosServices(db: Db, devices: Devices) {
     val screens = com.tellex.cloud.pos.Screens(db, print)
     val offline = com.tellex.cloud.pos.OfflineBills(db, screens, events)
     init { day = com.tellex.cloud.pos.Day(db, events) }
+    val dashboards = com.tellex.cloud.pos.Dashboards(db, day)
+    val reports = com.tellex.cloud.pos.ReportBuilder(db)
+    val settlements = com.tellex.cloud.pos.Settlements(db, devices)
 }
 

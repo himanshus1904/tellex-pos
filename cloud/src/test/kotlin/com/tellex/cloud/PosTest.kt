@@ -302,6 +302,7 @@ class PosTest {
         assertEquals(20200L, long("SELECT outstanding FROM customer_accounts WHERE customer_id = ?", cust))
         assertEquals(0L, long("SELECT wallet_balance FROM customer_accounts WHERE customer_id = ?", cust))
         assertEquals(2L, long("SELECT stock_qty FROM outlet_item_settings WHERE item_id = ?", coke))
+        assertEquals("the credit customer is on the bill", "Ravi|9876543210", sys { one("SELECT customer_name || '|' || customer_phone FROM bills WHERE id = ?", bill) { it.getString(1) } })
 
         assertApproval { billing.voidBill(cashier, bill, "Wrong customer", false, null) }
         go { billing.voidBill(owner, bill, "Wrong customer", false, null) }

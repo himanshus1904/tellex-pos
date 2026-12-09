@@ -313,10 +313,11 @@ class Devices(private val db: Db, private val cfg: CloudConfig, private val tena
 
     suspend fun list(me: Me, outlet: UUID): List<DeviceRow> = db.tx(me.webScope) {
         with(tenancy) { requireOutlet(me, outlet) }
-        query("""SELECT id, kind, label, name, platform, app_version, registered_at, last_seen, revoked_at IS NULL AS active, pending_offline FROM devices
+        query("""SELECT id, kind, label, name, platform, app_version, registered_at, last_seen, revoked_at IS NULL AS active, pending_offline, local_printers::text AS printers FROM devices
                  WHERE outlet_id = ? AND (revoked_at IS NULL OR revoked_at > now() - interval '30 days') ORDER BY revoked_at IS NOT NULL, kind, label""", outlet) {
             DeviceRow(it.uuid("id").toString(), it.getString("kind"), it.getString("label"), it.getString("name"), it.getString("platform"), it.getString("app_version"),
-                it.getTimestamp("registered_at").time, it.millis("last_seen"), it.getBoolean("active"), it.getInt("pending_offline"))
+                it.getTimestamp("registered_at").time, it.millis("last_seen"), it.getBoolean("active"), it.getInt("pending_offline"),
+                runCatching { json.decodeFromString<List<String>>(it.getString("printers")) }.getOrDefault(emptyList()))
         }
     }
 

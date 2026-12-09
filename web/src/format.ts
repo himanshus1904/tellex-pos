@@ -81,3 +81,6 @@ export function cleanPhone(text: string): string | null {
   if (d.length === 11 && d.startsWith('0')) d = d.slice(1)
   return /^[6-9]\d{9}$/.test(d) ? d : null
 }
+
+/** "1 bill", "3 bills": count plus a simple English plural. */
+export const count = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`

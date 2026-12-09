@@ -32,6 +32,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.tellex.pos.cloudproto.Entitlement
@@ -53,6 +54,8 @@ object Routes {
     const val HOME = "home"
     const val DAY = "day"
     const val BILLS = "bills"
+    const val INSIGHTS = "insights"
+    const val ONLINE = "online"
     fun order(type: String, tableId: UUID? = null, orderId: UUID? = null) = "order?type=$type&tableId=${tableId ?: ""}&orderId=${orderId ?: ""}"
     /** [orderIds] empty with [type] = a quick bill typed at the counter. */
     fun bill(orderIds: List<UUID>) = "bill?orders=${orderIds.joinToString(",")}"
@@ -100,10 +103,11 @@ fun TellexApp(vm: RootViewModel = hiltViewModel()) {
                     is StartState.Other -> OtherKindScreen(s.kind)
                     StartState.Counter, StartState.Waiter -> Column(Modifier.fillMaxSize()) {
                         Notices(ent, user?.offline == true && online, onSignInAgain = vm::signInAgain)
+                        if (user == null && s == StartState.Counter) OnlineAlert(vm, onOpen = null)
                         Box(Modifier.weight(1f)) {
                             when {
                                 user == null -> LoginScreen(onLang = vm::setLang)
-                                s == StartState.Counter -> CounterNav(rememberNavController())
+                                s == StartState.Counter -> CounterNav(rememberNavController(), vm)
                                 else -> WaiterApp(onLang = vm::setLang)
                             }
                         }
@@ -135,8 +139,35 @@ private fun Banner(text: String, color: Color, action: String?, onAction: (() ->
     }
 }
 
+/**
+ * A red bar while Zomato / Swiggy orders wait for an answer, over every counter screen (the alarm rings with it).
+ * [onOpen] null: nobody is signed in, so it asks to sign in.
+ */
 @Composable
-private fun CounterNav(nav: NavHostController) {
+private fun OnlineAlert(vm: RootViewModel, onOpen: (() -> Unit)?) {
+    val w by vm.onlineWaiting.collectAsState()
+    val ringing by vm.onlineRinging.collectAsState()
+    if (w.waiting == 0) return
+    val text = if (w.waiting == 1) L("New online order waiting!", "नया ऑनलाइन ऑर्डर आया है!") else L("${w.waiting} online orders waiting!", "${w.waiting} ऑनलाइन ऑर्डर इंतज़ार में!")
+    Row(Modifier.fillMaxWidth().background(TxColors.Danger).padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(tr(text) + if (onOpen == null) " " + tr(L("Sign in to answer.", "जवाब देने के लिए साइन इन करें।")) else "",
+            color = Color.White, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        if (ringing) TextButton(vm::muteOnline) { Text(tr(L("Mute", "आवाज़ बंद")), color = Color.White) }
+        if (onOpen != null) TextButton(onOpen) { Text(tr(L("Open", "खोलें")), color = Color.White) }
+    }
+}
+
+@Composable
+private fun CounterNav(nav: NavHostController, vm: RootViewModel) {
+    val route = nav.currentBackStackEntryAsState().value?.destination?.route
+    Column(Modifier.fillMaxSize()) {
+        if (route != Routes.ONLINE) OnlineAlert(vm) { nav.navigate(Routes.ONLINE) { launchSingleTop = true } }
+        Box(Modifier.weight(1f)) { CounterRoutes(nav) }
+    }
+}
+
+@Composable
+private fun CounterRoutes(nav: NavHostController) {
     NavHost(nav, startDestination = Routes.HOME) {
         composable(Routes.HOME) { CounterHome(nav) }
         composable(
@@ -150,5 +181,7 @@ private fun CounterNav(nav: NavHostController) {
         composable("bill?orders={orders}", arguments = listOf(navArgument("orders") { type = NavType.StringType; defaultValue = "" })) { BillScreen(nav) }
         composable(Routes.DAY) { DayScreen(nav) }
         composable(Routes.BILLS) { BillsScreen(nav) }
+        composable(Routes.INSIGHTS) { com.tellex.pos.ui.counter.InsightsScreen(nav) }
+        composable(Routes.ONLINE) { com.tellex.pos.ui.counter.OnlineScreen(nav) }
     }
 }

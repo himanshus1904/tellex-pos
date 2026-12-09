@@ -9,64 +9,86 @@ import com.tellex.pos.integrations.SendOutcome
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonObject
+import com.tellex.pos.core.BillLine
+import com.tellex.pos.core.ChargeLine
+import com.tellex.pos.core.PrintDocs
+import com.tellex.pos.core.TaxRowDto
+import kotlinx.serialization.builtins.ListSerializer
 import org.slf4j.LoggerFactory
-import java.time.Instant
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-/** Public bill page: /b/<bill uuid>. The uuid is random (unguessable); the customer's phone is never shown. */
+/**
+ * Public bill page: /b/<code>, the link in the customer's bill message. The code is the bill's random uuid (or its
+ * 22-character short form, see [BillLinks]), so it cannot be guessed; the customer's phone is never shown.
+ */
 class BillPage(private val db: Db) {
-    private val fmt = DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm a").withZone(ZoneId.of("Asia/Kolkata"))
+    private val fmt = DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm a")
 
     private fun esc(s: String) = buildString { s.forEach { c -> when (c) { '<' -> append("&lt;"); '>' -> append("&gt;"); '&' -> append("&amp;"); '"' -> append("&quot;"); '\'' -> append("&#39;"); else -> append(c) } } }
-    private fun JsonObject.s(k: String) = (this[k] as? JsonPrimitive)?.content.orEmpty()
-    private fun JsonObject.l(k: String) = s(k).toLongOrNull() ?: 0L
 
-    suspend fun html(uuid: String): String? {
-        if (!Regex("^[0-9a-fA-F-]{32,36}$").matches(uuid)) return null
-        val (bill, profile) = db.tx(Scope.SYSTEM) {
-            val b = one("SELECT outlet_id, data FROM sync_rows WHERE tbl = 'bills' AND NOT deleted AND data->>'uuid' = ? LIMIT 1", uuid) { it.uuid("outlet_id")!! to it.getString("data") } ?: return@tx null to null
-            b.second to one("SELECT data FROM sync_rows WHERE outlet_id = ? AND tbl = 'restaurant_profile' AND NOT deleted LIMIT 1", b.first) { it.getString(1) }
+    suspend fun html(code: String): String? {
+        val id = BillLinks.parse(code) ?: return null
+        return db.tx(Scope.SYSTEM) {
+            val outlet = one("SELECT outlet_id FROM bills WHERE id = ?", id) { it.uuid("outlet_id") } ?: return@tx null
+            val p = with(com.tellex.cloud.pos.Docs) { profile(outlet) }
+            val pays = query("SELECT mode, SUM(amount) FROM payments WHERE bill_id = ? GROUP BY mode ORDER BY mode", id) { it.getString(1) to it.getLong(2) }
+            one("SELECT * FROM bills WHERE id = ?", id) { b -> page(p, b, pays) }
         }
-        val b = bill?.let { json.parseToJsonElement(it).jsonObject } ?: return null
-        val p = profile?.let { json.parseToJsonElement(it).jsonObject }
-        fun arr(k: String) = runCatching { json.parseToJsonElement(b.s(k)) as JsonArray }.getOrDefault(JsonArray(emptyList()))
+    }
+
+    private fun page(p: com.tellex.cloud.pos.Docs.Profile, b: java.sql.ResultSet, pays: List<Pair<String, Long>>): String {
+        val items = json.decodeFromString(ListSerializer(BillLine.serializer()), b.getString("items"))
+        val charges = json.decodeFromString(ListSerializer(ChargeLine.serializer()), b.getString("charge_lines"))
+        val taxes = json.decodeFromString(ListSerializer(TaxRowDto.serializer()), b.getString("tax_rows"))
+        val status = b.getString("status")
+        val total = b.getLong("total")
+        val label = b.getString("bill_label")
         val sb = StringBuilder()
         sb.append("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"robots\" content=\"noindex\">")
-        sb.append("<title>Bill ${esc(b.s("billLabel"))}</title><link rel=\"stylesheet\" href=\"/bill.css\"></head><body><main>")
-        sb.append("<h1>${esc(p?.s("name").orEmpty())}</h1>")
-        p?.s("address")?.takeIf { it.isNotBlank() }?.let { sb.append("<p class=\"m\">${esc(it)}</p>") }
-        p?.s("gstin")?.takeIf { it.isNotBlank() }?.let { sb.append("<p class=\"m\">GSTIN ${esc(it)}</p>") }
-        p?.s("fssai")?.takeIf { it.isNotBlank() }?.let { sb.append("<p class=\"m\">FSSAI ${esc(it)}</p>") }
-        val status = b.s("status")
-        if (status == "VOID") sb.append("<p class=\"void\">This bill was cancelled.</p>")
-        sb.append("<p><b>Bill ${esc(b.s("billLabel"))}</b> · ${esc(fmt.format(Instant.ofEpochMilli(b.l("createdAt"))))}</p><table>")
-        sb.append("<tr><th>Item</th><th class=\"n\">Qty</th><th class=\"n\">Rate</th><th class=\"n\">Amount</th></tr>")
-        arr("itemsJson").forEach { e ->
-            val i = e.jsonObject
-            sb.append("<tr><td>${esc(i.s("name"))}${if (i.s("isNc") == "true") " (NC)" else ""}${i.s("detail").takeIf { it.isNotBlank() }?.let { "<br><small>${esc(it)}</small>" } ?: ""}</td>")
-            sb.append("<td class=\"n\">${esc(i.s("qty"))}</td><td class=\"n\">${Money.plain(i.l("rate"))}</td><td class=\"n\">${Money.plain(i.l("amount"))}</td></tr>")
+        sb.append("<title>Bill ${esc(label)}</title><link rel=\"stylesheet\" href=\"/bill.css\"></head><body><main>")
+        sb.append("<h1>${esc(p.name)}</h1>")
+        if (p.address.isNotBlank()) sb.append("<p class=\"m\">${esc(p.address)}</p>")
+        if (p.phone.isNotBlank()) sb.append("<p class=\"m\">Phone ${esc(p.phone)}</p>")
+        if (p.gstin.isNotBlank()) sb.append("<p class=\"m\">GSTIN ${esc(p.gstin)}</p>")
+        if (p.fssai.isNotBlank()) sb.append("<p class=\"m\">FSSAI Lic. No. ${esc(p.fssai)}</p>")
+        when (status) {
+            "VOID" -> sb.append("<p class=\"void\">This bill was cancelled.</p>")
+            "PAID" -> sb.append("<p class=\"paid\">Paid</p>")
+            else -> sb.append("<p class=\"unpaid\">Not paid yet</p>")
+        }
+        val at = (b.getTimestamp("settled_at") ?: b.getTimestamp("created_at")).toInstant().atZone(p.zone)
+        sb.append("<p><b>Bill ${esc(label)}</b> · ${esc(fmt.format(at))}</p>")
+        val gstin = b.getString("customer_gstin")
+        if (gstin.isNotBlank()) sb.append("<p class=\"m\">Billed to ${esc(b.getString("customer_name"))} · GSTIN ${esc(gstin)}</p>")
+        sb.append("<table><tr><th>Item</th><th class=\"n\">Qty</th><th class=\"n\">Rate</th><th class=\"n\">Amount</th></tr>")
+        items.forEach { i ->
+            sb.append("<tr><td>${esc(i.name)}${if (i.isNc) " (NC)" else ""}${if (i.detail.isNotBlank()) "<br><small>${esc(i.detail)}</small>" else ""}</td>")
+            sb.append("<td class=\"n\">${i.qty}</td><td class=\"n\">${Money.plain(i.rate)}</td><td class=\"n\">${Money.plain(i.amount)}</td></tr>")
         }
         sb.append("</table><table class=\"t\">")
-        fun row(label: String, v: Long, strong: Boolean = false) = sb.append("<tr${if (strong) " class=\"s\"" else ""}><td>${esc(label)}</td><td class=\"n\">${Money.format(v)}</td></tr>")
-        row("Items", b.l("itemsGross"))
-        if (b.l("discount") > 0) row("Discount", -b.l("discount"))
-        arr("chargesJson").forEach { c -> row(c.jsonObject.s("label"), c.jsonObject.l("amount")) }
-        arr("taxRowsJson").forEach { t ->
-            val r = t.jsonObject; val rate = r.l("taxBps") / 2
-            if (r.l("cgst") > 0) row("CGST ${rate / 100.0}%", r.l("cgst"))
-            if (r.l("sgst") > 0) row("SGST ${rate / 100.0}%", r.l("sgst"))
-            if (r.l("igst") > 0) row("IGST ${r.l("taxBps") / 100.0}%", r.l("igst"))
+        fun row(name: String, v: Long, strong: Boolean = false) = sb.append("<tr${if (strong) " class=\"s\"" else ""}><td>${esc(name)}</td><td class=\"n\">${Money.format(v)}</td></tr>")
+        row("Items", b.getLong("items_gross"))
+        if (b.getLong("discount") > 0) row(b.getString("discount_label").ifBlank { "Discount" }, -b.getLong("discount"))
+        charges.forEach { row(it.label, it.amount) }
+        taxes.forEach { t ->
+            val half = t.taxBps / 2
+            if (t.cgst > 0) row("CGST ${half / 100.0}%", t.cgst)
+            if (t.sgst > 0) row("SGST ${half / 100.0}%", t.sgst)
+            if (t.igst > 0) row("IGST ${t.taxBps / 100.0}%", t.igst)
         }
-        if (b.l("roundOff") != 0L) row("Round off", b.l("roundOff"))
-        row("Total", b.l("total"), true)
+        if (b.getLong("round_off") != 0L) row("Round off", b.getLong("round_off"))
+        row("Total", total, true)
         sb.append("</table>")
-        p?.s("billFooter")?.takeIf { it.isNotBlank() }?.let { sb.append("<p class=\"m c\">${esc(it)}</p>") }
-        sb.append("<p class=\"m c small\">Bill copy from Tellex POS</p></main></body></html>")
+        if (status == "PAID" && pays.isNotEmpty())
+            sb.append("<p class=\"m\">Paid by ${esc(pays.joinToString(", ") { (m, a) -> "${PrintDocs.modeLabel(m)} ${Money.format(a)}" })}</p>")
+        // an unpaid bill can be paid by UPI from the phone (the restaurant confirms it at the counter)
+        if (status == "UNPAID" && p.upiId.isNotBlank() && total > 0) {
+            val uri = PrintDocs.upiUri(p.upiId, p.upiName.ifBlank { p.name }, total, label)
+            sb.append("<p class=\"c\"><a class=\"pay\" href=\"${esc(uri)}\">Pay ${Money.format(total)} by UPI</a></p>")
+            sb.append("<p class=\"m c\">After paying, show the payment to the cashier.</p>")
+        }
+        if (p.footer.isNotBlank()) sb.append("<p class=\"m c\">${esc(p.footer)}</p>")
+        sb.append("<p class=\"m c small\">This is a copy of your bill.</p></main></body></html>")
         return sb.toString()
     }
 }
@@ -90,7 +112,8 @@ class Jobs(private val db: Db, private val cfg: CloudConfig) {
         val text = System.getenv("TELLEX_ALERT_${kind}_TEXT").orEmpty().takeIf { "{outlet}" in it }
         val tid = System.getenv("TELLEX_ALERT_${kind}_TEMPLATE_ID").orEmpty()
         val owners = db.tx(Scope.SYSTEM) {
-            query("SELECT a.phone, o.name FROM outlet_members m JOIN accounts a ON a.id = m.account_id JOIN outlets o ON o.id = m.outlet_id WHERE m.outlet_id = ? AND m.role = 'OWNER'", outlet) { it.getString(1) to it.getString(2) }
+            query("""SELECT a.phone, o.name FROM outlets o JOIN business_members m ON m.business_id = o.business_id AND m.role = 'OWNER'
+                     JOIN accounts a ON a.id = m.account_id WHERE o.id = ?""", outlet) { it.getString(1) to it.getString(2) }
         }
         val p = profile
         for ((phone, name) in owners) {
@@ -109,19 +132,26 @@ class Jobs(private val db: Db, private val cfg: CloudConfig) {
         }
     }
 
+    /**
+     * An outlet that has been billing (in the last 14 days) but whose counters have not been online for 24 hours: the
+     * owner is told once a day (counters cannot bill online and offline bills are not reaching the cloud).
+     */
     suspend fun silentOutlets() {
         val due = db.tx(Scope.SYSTEM) {
             query("""SELECT o.id, o.name, a.phone FROM outlets o
-                     JOIN sync_cursors c ON c.device_id = o.main_device
-                     JOIN outlet_members m ON m.outlet_id = o.id AND m.role = 'OWNER' JOIN accounts a ON a.id = m.account_id
-                     WHERE c.last_push_at < now() - interval '24 hours'
+                     JOIN business_members m ON m.business_id = o.business_id AND m.role = 'OWNER' JOIN accounts a ON a.id = m.account_id
+                     WHERE o.status IN ('TRIAL', 'ACTIVE')
+                       AND EXISTS (SELECT 1 FROM bills b WHERE b.outlet_id = o.id AND b.created_at > now() - interval '14 days')
+                       AND EXISTS (SELECT 1 FROM devices d WHERE d.outlet_id = o.id AND d.kind IN ('COUNTER', 'POS_WEB') AND d.revoked_at IS NULL)
+                       AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.outlet_id = o.id AND d.kind IN ('COUNTER', 'POS_WEB') AND d.revoked_at IS NULL
+                                         AND d.last_seen > now() - interval '24 hours')
                        AND NOT EXISTS (SELECT 1 FROM alerts_sent s WHERE s.outlet_id = o.id AND s.kind = 'SILENT' AND s.sent_at > now() - interval '24 hours')""") {
                 Triple(it.uuid("id")!!, it.getString("name"), it.getString("phone"))
             }
         }
         for ((id, name, phone) in due) {
             val p = profile; val text = alertText
-            if (p == null || text == null) { log.warn("outlet $id silent for 24h (no alert template configured)"); }
+            if (p == null || text == null) { log.warn("outlet $id: no counter online for 24h (no alert template configured)"); }
             else {
                 val o = HttpEngine.send(transport, p, SendContext(apiKey = cfg.otpKey, senderId = cfg.otpSender, entityId = cfg.otpEntity, templateId = alertTemplate,
                     to = phone, message = text.replace("{outlet}", name.take(30)), params = listOf(name.take(30))))
