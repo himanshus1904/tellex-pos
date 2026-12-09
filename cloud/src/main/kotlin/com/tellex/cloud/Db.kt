@@ -1,0 +1,177 @@
+package com.tellex.cloud
+
+import com.zaxxer.hikari.HikariConfig
+import com.zaxxer.hikari.HikariDataSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.slf4j.LoggerFactory
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.sql.Connection
+import java.sql.PreparedStatement
+import java.sql.ResultSet
+import java.util.Base64
+import java.util.UUID
+
+/** Settings from the environment. Nothing secret is ever written to logs. */
+data class CloudConfig(
+    val dbUrl: String,
+    val dbUser: String,
+    val dbPassword: String,
+    val port: Int = 8080,
+    /** dev / test print OTPs to the log instead of sending them. Never "dev" in production. */
+    val env: String = "prod",
+    /** Phone numbers of Tellex staff who can open the admin console. */
+    val adminPhones: Set<String> = emptySet(),
+    /** Secret mixed into OTP and token hashes so a stolen database alone cannot verify guesses. */
+    val pepper: String,
+    /** Messaging connection for OTP SMS (an HttpProfile as JSON), its key, and the DLT template text with {otp}. */
+    val otpProfileJson: String = "",
+    val otpKey: String = "",
+    val otpSender: String = "",
+    val otpEntity: String = "",
+    val otpTemplateId: String = "",
+    val otpText: String = "{otp} is your Tellex POS login code. It expires in 5 minutes.",
+    /** Public address of this server, used in links (e.g. https://pos.example.in). */
+    val publicUrl: String = "",
+    /** Address of the website (e.g. https://app.example.in); used in device registration links. */
+    val webUrl: String = "",
+    /** Websites allowed to call this API with cookies (CORS), e.g. https://app.example.in. The webUrl is always allowed. */
+    val webOrigins: Set<String> = emptySet(),
+) {
+    /** Every origin that may call the API from a browser with credentials. */
+    val allowedOrigins: Set<String> get() = (webOrigins + listOfNotNull(webUrl.takeIf { it.isNotBlank() })).map { it.trimEnd('/').lowercase() }.toSet()
+
+    val dev get() = env == "dev" || env == "test"
+
+    companion object {
+        fun fromEnv(e: Map<String, String> = System.getenv()): CloudConfig {
+            fun req(k: String) = e[k]?.takeIf { it.isNotBlank() } ?: error("Missing environment variable $k")
+            val env = e["TELLEX_ENV"] ?: "prod"
+            val pepper = e["TELLEX_PEPPER"]?.takeIf { it.length >= 32 } ?: if (env == "prod") error("TELLEX_PEPPER must be at least 32 characters") else "dev-pepper-not-for-production-0000000000"
+            return CloudConfig(
+                dbUrl = req("TELLEX_DB_URL"), dbUser = req("TELLEX_DB_USER"), dbPassword = e["TELLEX_DB_PASSWORD"].orEmpty(),
+                port = e["PORT"]?.toIntOrNull() ?: 8080, env = env,
+                adminPhones = e["TELLEX_ADMIN_PHONES"].orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet(),
+                pepper = pepper,
+                otpProfileJson = e["TELLEX_OTP_PROFILE"].orEmpty(), otpKey = e["TELLEX_OTP_KEY"].orEmpty(),
+                otpSender = e["TELLEX_OTP_SENDER"].orEmpty(), otpEntity = e["TELLEX_OTP_ENTITY"].orEmpty(),
+                otpTemplateId = e["TELLEX_OTP_TEMPLATE_ID"].orEmpty(),
+                otpText = e["TELLEX_OTP_TEXT"]?.takeIf { "{otp}" in it } ?: "{otp} is your Tellex POS login code. It expires in 5 minutes.",
+                publicUrl = e["TELLEX_PUBLIC_URL"].orEmpty().trimEnd('/'),
+                webUrl = e["TELLEX_WEB_URL"].orEmpty().trimEnd('/'),
+                webOrigins = e["TELLEX_WEB_ORIGINS"].orEmpty().split(',').map { it.trim().trimEnd('/') }.filter { it.startsWith("https://") || it.startsWith("http://localhost") }.toSet(),
+            )
+        }
+    }
+}
+
+/** Who a request acts as; becomes the row-level-security context of its transaction. */
+data class Scope(val accountId: UUID? = null, val outletId: UUID? = null, val admin: Boolean = false, val businessId: UUID? = null) {
+    companion object { val SYSTEM = Scope(admin = true) }
+}
+
+class Db(cfg: CloudConfig) {
+    private val log = LoggerFactory.getLogger("db")
+    val ds = HikariDataSource(HikariConfig().apply {
+        jdbcUrl = cfg.dbUrl; username = cfg.dbUser; password = cfg.dbPassword
+        maximumPoolSize = 16; minimumIdle = 2; isAutoCommit = false
+        transactionIsolation = "TRANSACTION_READ_COMMITTED"
+        connectionTimeout = 10_000; validationTimeout = 3_000; leakDetectionThreshold = 60_000
+        poolName = "tellex"
+    })
+
+    /** Applies db/V*.sql once each, in order, inside one transaction per file. */
+    fun migrate() {
+        ds.connection.use { c ->
+            c.createStatement().use { it.execute("CREATE TABLE IF NOT EXISTS schema_migrations (version int PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())") }
+            c.commit()
+            // one migrator at a time, even with several servers starting together
+            c.createStatement().use { it.execute("SELECT pg_advisory_xact_lock(424242)") }
+            val done = c.createStatement().use { s -> s.executeQuery("SELECT version FROM schema_migrations").use { r -> buildSet { while (r.next()) add(r.getInt(1)) } } }
+            for (v in 1..100) {
+                val sql = javaClass.getResource("/db/V${v}__${names[v]}.sql")?.readText() ?: continue
+                if (v in done) continue
+                log.info("applying migration V$v")
+                c.createStatement().use { it.execute(sql) }
+                c.prepareStatement("INSERT INTO schema_migrations(version) VALUES (?)").use { it.setInt(1, v); it.executeUpdate() }
+            }
+            c.commit()
+        }
+    }
+
+    private val names = mapOf(1 to "init", 2 to "orders", 3 to "online", 4 to "recon", 5 to "dashboard", 6 to "ai", 7 to "tenancy", 8 to "pos")
+
+    /** Runs [block] in one transaction with the row-level-security context of [scope]. */
+    suspend fun <T> tx(scope: Scope, block: Tx.() -> T): T = withContext(Dispatchers.IO) {
+        ds.connection.use { c ->
+            try {
+                c.prepareStatement("SELECT set_config('app.account_id', ?, true), set_config('app.outlet_id', ?, true), set_config('app.admin', ?, true), set_config('app.business_id', ?, true)").use { s ->
+                    s.setString(1, scope.accountId?.toString().orEmpty()); s.setString(2, scope.outletId?.toString().orEmpty()); s.setString(3, if (scope.admin) "on" else "")
+                    s.setString(4, scope.businessId?.toString().orEmpty())
+                    s.executeQuery().close()
+                }
+                val r = Tx(c).block()
+                c.commit(); r
+            } catch (e: Throwable) {
+                runCatching { c.rollback() }; throw e
+            }
+        }
+    }
+
+    fun close() = ds.close()
+}
+
+/** Small JDBC helpers; every value goes through a bound parameter. */
+class Tx(val c: Connection) {
+    private fun PreparedStatement.bind(args: Array<out Any?>) = args.forEachIndexed { i, a ->
+        when (a) {
+            null -> setObject(i + 1, null)
+            is UUID -> setObject(i + 1, a)
+            is Int -> setInt(i + 1, a)
+            is Long -> setLong(i + 1, a)
+            is Boolean -> setBoolean(i + 1, a)
+            is java.time.LocalDate -> setObject(i + 1, a)
+            is java.time.Instant -> setTimestamp(i + 1, java.sql.Timestamp.from(a))
+            is Json -> { setObject(i + 1, a.text, java.sql.Types.OTHER) }
+            is ByteArray -> setBytes(i + 1, a)
+            is java.sql.Array -> setArray(i + 1, a)
+            else -> setString(i + 1, a.toString())
+        }
+    }
+
+    /** A JSON value bound as jsonb. */
+    class Json(val text: String)
+
+    /** A uuid[] parameter, for `col = ANY(?)`. */
+    fun uuids(ids: Collection<UUID>): java.sql.Array = c.createArrayOf("uuid", ids.toTypedArray())
+
+    fun update(sql: String, vararg args: Any?): Int = c.prepareStatement(sql).use { it.bind(args); it.executeUpdate() }
+    fun <T> query(sql: String, vararg args: Any?, map: (ResultSet) -> T): List<T> =
+        c.prepareStatement(sql).use { s -> s.bind(args); s.executeQuery().use { r -> buildList { while (r.next()) add(map(r)) } } }
+    fun <T> one(sql: String, vararg args: Any?, map: (ResultSet) -> T): T? = query(sql, *args, map = map).firstOrNull()
+    fun long(sql: String, vararg args: Any?): Long = one(sql, *args) { it.getLong(1) } ?: 0
+    fun batch(sql: String, rows: List<Array<Any?>>): IntArray = c.prepareStatement(sql).use { s -> rows.forEach { s.bind(it); s.addBatch() }; s.executeBatch() }
+    fun audit(account: UUID?, outlet: UUID?, action: String, details: String, ip: String) =
+        update("INSERT INTO cloud_audit(account_id, outlet_id, action, details, ip) VALUES (?, ?, ?, ?, ?)", account, outlet, action, details.take(2000), ip.take(60))
+
+    /** Audit row with the full actor: website account, or staff member on a device; and the business. */
+    fun auditAs(a: Actor, action: String, details: String, outlet: UUID? = a.outletId, business: UUID? = a.businessId) =
+        update("INSERT INTO cloud_audit(account_id, outlet_id, business_id, staff_id, device_id, action, details, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            a.accountId, outlet, business, a.staffId, a.deviceId, action, details.take(2000), a.ip.take(60))
+}
+
+fun ResultSet.uuid(col: String): UUID? = getObject(col) as UUID?
+fun ResultSet.millis(col: String): Long? = getTimestamp(col)?.time
+
+/** Who did something, for the audit log. */
+data class Actor(val accountId: UUID? = null, val staffId: UUID? = null, val deviceId: UUID? = null, val businessId: UUID? = null,
+                 val outletId: UUID? = null, val name: String = "", val ip: String = "")
+
+object Secrets {
+    private val rnd = SecureRandom()
+    fun token(bytes: Int = 32): String = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(bytes).also { rnd.nextBytes(it) })
+    fun sha256(s: String): String = MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
+    fun otp(): String = (rnd.nextInt(900_000) + 100_000).toString()
+    fun same(a: String, b: String) = MessageDigest.isEqual(a.toByteArray(), b.toByteArray())
+}

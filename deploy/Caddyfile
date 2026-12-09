@@ -1,0 +1,10 @@
+{$API_DOMAIN} {
+	encode gzip
+	# long-lived live connections (WebSocket) and AI answers (event stream) must not be buffered or cut early
+	reverse_proxy api:8080 {
+		flush_interval -1
+		transport http {
+			read_timeout 0
+		}
+	}
+}

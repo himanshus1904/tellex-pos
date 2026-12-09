@@ -1,0 +1,13 @@
+keys
+keystore.properties
+local.properties
+**/build
+**/.gradle
+.kotlin
+desktop
+store
+tools
+**/node_modules
+web
+.git
+deploy/.env

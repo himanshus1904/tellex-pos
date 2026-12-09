@@ -1,0 +1,125 @@
+package com.tellex.cloud
+
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.ApplicationCall
+import io.ktor.server.request.header
+import io.ktor.server.request.receiveChannel
+import io.ktor.server.response.header
+import io.ktor.server.response.respondText
+import io.ktor.utils.io.readRemaining
+import kotlinx.io.readByteArray
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import org.slf4j.LoggerFactory
+import java.util.concurrent.ConcurrentHashMap
+
+val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; explicitNulls = false }
+
+/** A refusal with a message safe to show to the user. */
+class ApiError(val status: HttpStatusCode, val code: String, message: String) : Exception(message)
+
+fun bad(msg: String, code: String = "BAD_REQUEST") = ApiError(HttpStatusCode.BadRequest, code, msg)
+fun denied(msg: String = "Not allowed.") = ApiError(HttpStatusCode.Forbidden, "FORBIDDEN", msg)
+fun unauth(msg: String = "Please sign in again.") = ApiError(HttpStatusCode.Unauthorized, "UNAUTHORIZED", msg)
+fun notFound(msg: String = "Not found.") = ApiError(HttpStatusCode.NotFound, "NOT_FOUND", msg)
+
+/** [hi] is the Hindi text of [error] when the rule has one (counter screens show the chosen language). */
+@Serializable class ErrorBody(val error: String, val code: String, val hi: String? = null)
+
+private fun sqlState(e: Throwable): String? {
+    var c: Throwable? = e
+    while (c != null) { if (c is java.sql.SQLException && c.sqlState != null) return c.sqlState; c = c.cause }
+    return null
+}
+
+private val log = LoggerFactory.getLogger("api")
+
+/** Uniform handler: JSON out, errors mapped, unexpected errors logged without request bodies. */
+suspend fun ApplicationCall.handle(block: suspend () -> Any) {
+    securityHeaders()
+    try {
+        when (val r = block()) {
+            is String -> respondText(r, ContentType.Application.Json)
+            is Streamed -> Unit
+            is Raw -> {
+                r.fileName?.let { response.header(HttpHeaders.ContentDisposition, "attachment; filename=\"" + it.filter { c -> c.isLetterOrDigit() || c in "._-" } + "\"") }
+                respondText(r.text, r.type)
+            }
+            else -> respondText("{\"ok\":true}", ContentType.Application.Json)
+        }
+    } catch (e: ApiError) {
+        respondText(json.encodeToString(ErrorBody.serializer(), ErrorBody(e.message ?: "", e.code)), ContentType.Application.Json, e.status)
+    } catch (e: com.tellex.pos.core.PosError) {
+        // a POS rule (day not started, bill already paid, …), in English and Hindi
+        respondText(json.encodeToString(ErrorBody.serializer(), ErrorBody(e.msg.en, "RULE", e.msg.hi)), ContentType.Application.Json, HttpStatusCode.Conflict)
+    } catch (e: kotlinx.serialization.SerializationException) {
+        respondText(json.encodeToString(ErrorBody.serializer(), ErrorBody("The request was not understood.", "BAD_JSON")), ContentType.Application.Json, HttpStatusCode.BadRequest)
+    } catch (e: Exception) {
+        // two devices changed the same thing at the same moment: the database kept one, the other is told to refresh
+        if (sqlState(e) in setOf("23505", "40001", "40P01")) {
+            log.warn("conflict ${sqlState(e)}: ${request.local.method.value} ${request.local.uri.substringBefore('?')}")
+            respondText(json.encodeToString(ErrorBody.serializer(), ErrorBody("Someone else just changed this. Refresh and try again.", "CONFLICT", "किसी और ने अभी इसे बदला है। रीफ़्रेश करके फिर से करें।")), ContentType.Application.Json, HttpStatusCode.Conflict)
+            return
+        }
+        log.error("request failed: ${request.local.method.value} ${request.local.uri.substringBefore('?')}", e)
+        respondText(json.encodeToString(ErrorBody.serializer(), ErrorBody("Something went wrong. Please try again.", "SERVER")), ContentType.Application.Json, HttpStatusCode.InternalServerError)
+    }
+}
+
+fun ApplicationCall.securityHeaders() {
+    response.header("X-Content-Type-Options", "nosniff")
+    response.header("Referrer-Policy", "no-referrer")
+    response.header("X-Frame-Options", "DENY")
+    response.header("Cache-Control", "no-store")
+    response.header("Strict-Transport-Security", "max-age=31536000")
+}
+
+/** The block already answered (e.g. a text/event-stream); nothing more to send. */
+object Streamed
+
+/** A non-JSON answer (e.g. a CSV download). */
+class Raw(val text: String, val type: ContentType, val fileName: String? = null)
+
+/** Reads the body with a hard size limit (also for chunked bodies without Content-Length). */
+suspend fun ApplicationCall.bodyBytes(limit: Long = 256 * 1024): ByteArray {
+    request.header(HttpHeaders.ContentLength)?.toLongOrNull()?.let { if (it > limit) throw ApiError(HttpStatusCode.PayloadTooLarge, "TOO_LARGE", "The request is too large.") }
+    val bytes = receiveChannel().readRemaining(limit + 1).readByteArray()
+    if (bytes.size > limit) throw ApiError(HttpStatusCode.PayloadTooLarge, "TOO_LARGE", "The request is too large.")
+    return bytes
+}
+
+suspend fun ApplicationCall.body(limit: Long = 256 * 1024): String = bodyBytes(limit).decodeToString()
+
+suspend inline fun <reified T> ApplicationCall.receiveJson(limit: Long = 256 * 1024): T = json.decodeFromString(body(limit))
+
+inline fun <reified T> T.toJson(): String = json.encodeToString(kotlinx.serialization.serializer<T>(), this)
+
+/** Client address. Behind a proxy set TELLEX_TRUST_PROXY=1 to use the first X-Forwarded-For entry. */
+fun ApplicationCall.ip(trustProxy: Boolean): String =
+    (if (trustProxy) request.header("X-Forwarded-For")?.substringBefore(',')?.trim() else null) ?: request.local.remoteAddress
+
+/** Simple in-memory limiter (per server). OTP limits are also enforced in the database. */
+class RateLimiter(private val max: Int, private val windowMs: Long) {
+    private val hits = ConcurrentHashMap<String, ArrayDeque<Long>>()
+    fun allow(key: String, now: Long = System.currentTimeMillis()): Boolean {
+        val q = hits.computeIfAbsent(key) { ArrayDeque() }
+        synchronized(q) {
+            while (q.isNotEmpty() && q.first() < now - windowMs) q.removeFirst()
+            if (q.size >= max) return false
+            q.addLast(now); return true
+        }
+    }
+}
+
+object Phone {
+    /** Indian mobile as 10 digits, or null. */
+    fun normalize(raw: String): String? {
+        var d = raw.filter { it.isDigit() }
+        if (d.length == 12 && d.startsWith("91")) d = d.drop(2)
+        if (d.length == 11 && d.startsWith("0")) d = d.drop(1)
+        return d.takeIf { Regex("^[6-9][0-9]{9}$").matches(it) }
+    }
+    fun mask(p: String) = if (p.length >= 10) p.take(2) + "••••••" + p.takeLast(2) else "••••"
+}

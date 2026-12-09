@@ -1,0 +1,80 @@
+# Tellex Cloud on one server: API + PostgreSQL + Caddy (automatic HTTPS for api.<your domain>).
+# The website (web/) is hosted separately on Vercel.
+#   cp deploy/.env.example deploy/.env   # fill it in
+#   docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+# With a managed PostgreSQL, remove the "db" service and point TELLEX_DB_URL at it.
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: tellex
+      POSTGRES_USER: ${DB_ADMIN_USER}
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:?set DB_ADMIN_PASSWORD}
+      APP_DB_PASSWORD: ${TELLEX_DB_PASSWORD:?set TELLEX_DB_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_ADMIN_USER} -d tellex"]
+      interval: 10s
+      retries: 10
+
+  api:
+    build: { context: .., dockerfile: cloud/Dockerfile }
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    # only what the API needs: the database superuser password is deliberately not passed in
+    environment:
+      TELLEX_DB_URL: jdbc:postgresql://db:5432/tellex
+      TELLEX_DB_USER: tellex_app
+      TELLEX_DB_PASSWORD: ${TELLEX_DB_PASSWORD:?set TELLEX_DB_PASSWORD}
+      TELLEX_ENV: ${TELLEX_ENV:-prod}
+      TELLEX_PEPPER: ${TELLEX_PEPPER:-}
+      TELLEX_SECRET_KEY: ${TELLEX_SECRET_KEY:-}
+      TELLEX_PUBLIC_URL: ${TELLEX_PUBLIC_URL:-}
+      TELLEX_WEB_URL: ${TELLEX_WEB_URL:-}
+      TELLEX_WEB_ORIGINS: ${TELLEX_WEB_ORIGINS:-}
+      TELLEX_ADMIN_PHONES: ${TELLEX_ADMIN_PHONES:-}
+      TELLEX_OTP_PROFILE: ${TELLEX_OTP_PROFILE:-}
+      TELLEX_OTP_KEY: ${TELLEX_OTP_KEY:-}
+      TELLEX_OTP_SENDER: ${TELLEX_OTP_SENDER:-}
+      TELLEX_OTP_ENTITY: ${TELLEX_OTP_ENTITY:-}
+      TELLEX_OTP_TEMPLATE_ID: ${TELLEX_OTP_TEMPLATE_ID:-}
+      TELLEX_OTP_TEXT: ${TELLEX_OTP_TEXT:-}
+      TELLEX_ALERT_TEXT: ${TELLEX_ALERT_TEXT:-}
+      TELLEX_ALERT_TEMPLATE_ID: ${TELLEX_ALERT_TEMPLATE_ID:-}
+      TELLEX_AI_API_KEY: ${TELLEX_AI_API_KEY:-}
+      TELLEX_AI_ENABLED: ${TELLEX_AI_ENABLED:-}
+      TELLEX_AI_MODEL: ${TELLEX_AI_MODEL:-}
+      TELLEX_AI_MODEL_FAST: ${TELLEX_AI_MODEL_FAST:-}
+      TELLEX_SUPPORT_WHATSAPP: ${TELLEX_SUPPORT_WHATSAPP:-}
+    expose: ["8080"]
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [api]
+    ports: ["80:80", "443:443"]
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?set API_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+  backup:
+    image: postgres:16
+    restart: unless-stopped
+    depends_on: [db]
+    environment:
+      PGHOST: db
+      PGUSER: ${DB_ADMIN_USER}
+      PGPASSWORD: ${DB_ADMIN_PASSWORD}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ./backup.sh:/backup.sh:ro
+      - backups:/backups
+    entrypoint: ["bash", "/backup.sh"]
+
+volumes: { pgdata: {}, caddy_data: {}, caddy_config: {}, backups: {} }

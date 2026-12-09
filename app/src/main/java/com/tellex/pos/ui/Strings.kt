@@ -1,0 +1,160 @@
+package com.tellex.pos.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
+import com.tellex.pos.core.L
+import com.tellex.pos.core.Lang
+
+val LocalLang = staticCompositionLocalOf { Lang.EN }
+
+@Composable
+fun tr(l: L): String = l.get(LocalLang.current)
+
+@Composable
+fun tr(l: L, vararg args: Any?): String = l.fmt(LocalLang.current, *args)
+
+/** All shared UI strings, English + Hindi side by side. */
+object T {
+    val appName = L("Tellex POS", "टेलेक्स POS")
+    val save = L("Save", "सेव करें")
+    val cancel = L("Cancel", "रद्द करें")
+    val close = L("Close", "बंद करें")
+    val back = L("Back", "वापस")
+    val next = L("Next", "आगे")
+    val done = L("Done", "हो गया")
+    val yes = L("Yes", "हाँ")
+    val no = L("No", "नहीं")
+    val ok = L("OK", "ठीक है")
+    val add = L("Add", "जोड़ें")
+    val edit = L("Edit", "बदलें")
+    val delete = L("Delete", "हटाएँ")
+    val search = L("Search", "खोजें")
+    val retry = L("Retry", "फिर से कोशिश करें")
+    val print = L("Print", "प्रिंट")
+    val share = L("Share", "शेयर")
+    val preview = L("Preview", "देखें")
+    val active = L("Active", "चालू")
+    val inactive = L("Off", "बंद")
+    val name = L("Name", "नाम")
+    val nameHindi = L("Name in Hindi (optional)", "हिंदी में नाम (वैकल्पिक)")
+    val mobile = L("Mobile number", "मोबाइल नंबर")
+    val address = L("Address", "पता")
+    val reason = L("Reason", "कारण")
+    val amount = L("Amount", "राशि")
+    val total = L("Total", "कुल")
+    val qty = L("Qty", "मात्रा")
+    val note = L("Note", "नोट")
+    val all = L("All", "सभी")
+    val none = L("None", "कोई नहीं")
+    val today = L("Today", "आज")
+    val yesterday = L("Yesterday", "कल")
+    val thisMonth = L("This month", "इस महीने")
+    val last7 = L("Last 7 days", "पिछले 7 दिन")
+    val lastMonth = L("Last month", "पिछले महीने")
+    val enterPin = L("Enter PIN", "PIN डालें")
+    val wrongPin = L("Wrong PIN. %d tries left.", "गलत PIN। %d बार और कोशिश कर सकते हैं।")
+    val locked = L("Too many wrong PINs. Locked till %s.", "बहुत बार गलत PIN। %s तक लॉक है।")
+    val lock = L("Lock", "लॉक")
+    val logout = L("Log out", "लॉग आउट")
+    val whoAreYou = L("Who is using the app?", "ऐप कौन चला रहा है?")
+    val forgotPin = L("Forgot owner PIN?", "मालिक का PIN भूल गए?")
+
+    // navigation
+    val tables = L("Tables", "टेबल")
+    val table = L("Table", "टेबल")
+    val orders = L("Orders", "ऑर्डर")
+    val bills = L("Bills", "बिल")
+    val reports = L("Reports", "रिपोर्ट")
+    val more = L("More", "और")
+
+    // order types
+    val dineIn = L("Dine-In", "डाइन-इन")
+    val takeaway = L("Takeaway / Parcel", "पार्सल")
+    val delivery = L("Home Delivery", "होम डिलीवरी")
+    val swiggy = L("Swiggy", "स्विगी")
+    val zomato = L("Zomato", "ज़ोमैटो")
+    val quickBill = L("Quick Bill", "जल्दी बिल")
+
+    // day
+    val dayClosed = L("Day not started", "दिन शुरू नहीं हुआ")
+    val dayOpenSince = L("Day open since %s", "दिन शुरू: %s")
+    val startDay = L("Start Day", "दिन शुरू करें")
+    val endDay = L("End Day", "दिन बंद करें")
+    val openingCash = L("Cash in drawer now (opening cash)", "अभी गल्ले में कैश (शुरुआती कैश)")
+    val startDayHint = L("Start the day to begin taking orders.", "ऑर्डर लेने के लिए दिन शुरू करें।")
+
+    // tables
+    val free = L("Free", "खाली")
+    val running = L("Running", "चल रहा")
+    val billPrinted = L("Bill printed", "बिल बना")
+    val noTables = L("No tables yet. Add tables in More → Tables.", "अभी कोई टेबल नहीं। More → टेबल में जोड़ें।")
+    val groupBill = L("Group Bill", "ग्रुप बिल")
+    val selectTablesForGroup = L("Tap running tables to combine into one bill", "एक बिल में जोड़ने के लिए चलती टेबल चुनें")
+    val minutesAgo = L("%d min", "%d मिनट")
+
+    // order screen
+    val categories = L("Categories", "कैटेगरी")
+    val searchItems = L("Search name or code", "नाम या कोड से खोजें")
+    val cart = L("Order", "ऑर्डर")
+    val emptyCart = L("Tap items to add them here", "आइटम दबाएँ, यहाँ जुड़ जाएँगे")
+    val sendKot = L("Send KOT", "KOT भेजें")
+    val sendNcKot = L("Send as FREE (NC)", "फ्री (NC) में भेजें")
+    val bill = L("Bill", "बिल")
+    val pay = L("Pay", "भुगतान")
+    val newItems = L("New (not sent)", "नया (अभी नहीं भेजा)")
+    val sentItems = L("Sent to kitchen", "किचन भेजा")
+    val cancelledTag = L("Cancelled", "रद्द")
+    val ncTag = L("FREE", "फ्री")
+    val moveTable = L("Change Table", "टेबल बदलें")
+    val moveItems = L("Move Items", "आइटम दूसरी टेबल पर")
+    val cancelOrder = L("Cancel Order", "ऑर्डर रद्द करें")
+    val customerDetails = L("Customer", "ग्राहक")
+    val reprintKot = L("Reprint KOT", "KOT दोबारा प्रिंट")
+    val cancelItem = L("Cancel item", "आइटम रद्द करें")
+    val kotSent = L("KOT sent to kitchen", "KOT किचन भेजा गया")
+    val itemNote = L("Note for kitchen (e.g. less spicy)", "किचन के लिए नोट (जैसे कम तीखा)")
+    val noItemsFound = L("No items found", "कोई आइटम नहीं मिला")
+    val allItems = L("All", "सभी")
+    val outOfStock = L("Out of stock", "स्टॉक खत्म")
+    val platformOrderId = L("Swiggy / Zomato order ID", "स्विगी / ज़ोमैटो ऑर्डर ID")
+    val deliveryPerson = L("Delivery person", "डिलीवरी बॉय")
+    val guests = L("Guests", "मेहमान")
+
+    // billing
+    val subtotal = L("Sub total", "उप-योग")
+    val discount = L("Discount", "छूट")
+    val tax = L("GST", "GST")
+    val roundOff = L("Round off", "राउंड ऑफ़")
+    val grandTotal = L("To Pay", "कुल देय")
+    val printBill = L("Print Bill", "बिल प्रिंट करें")
+    val settle = L("Take Payment", "भुगतान लें")
+    val cash = L("Cash", "कैश")
+    val card = L("Card", "कार्ड")
+    val upi = L("UPI", "UPI")
+    val credit = L("Credit (Udhaar)", "उधार")
+    val wallet = L("Wallet", "वॉलेट")
+    val online = L("Online (App)", "ऑनलाइन (ऐप)")
+    val split = L("Split", "बाँटें")
+    val received = L("Cash received", "मिला हुआ कैश")
+    val returnChange = L("Return to customer", "ग्राहक को वापस")
+    val remaining = L("Remaining", "बाकी")
+    val paymentDone = L("Payment received", "भुगतान मिल गया")
+    val discountPercent = L("Percent %", "प्रतिशत %")
+    val discountFlat = L("Flat ₹", "रुपये ₹")
+    val scanToPay = L("Customer scans to pay", "ग्राहक स्कैन करके भुगतान करें")
+    val upiNotSet = L("Set your UPI ID in More → Company to show QR.", "QR दिखाने के लिए More → कंपनी में UPI ID डालें।")
+    val voidBill = L("Cancel Bill", "बिल रद्द करें")
+    val reprint = L("Reprint", "दोबारा प्रिंट")
+    val reopenOrder = L("Re-open order to change items", "आइटम बदलने के लिए ऑर्डर दोबारा खोलें")
+    val unpaid = L("Unpaid", "बकाया")
+    val paid = L("Paid", "भुगतान हुआ")
+    val voided = L("Cancelled", "रद्द")
+    val noBills = L("No bills found", "कोई बिल नहीं मिला")
+
+    // approvals
+    val managerApproval = L("Manager approval needed", "मैनेजर की अनुमति चाहिए")
+    val approverPick = L("Who is approving?", "कौन अनुमति दे रहा है?")
+    val noApprovers = L("No manager/owner account can approve this.", "कोई मैनेजर/मालिक इसकी अनुमति नहीं दे सकता।")
+
+    val printerProblem = L("Printer problem", "प्रिंटर में दिक्कत")
+}

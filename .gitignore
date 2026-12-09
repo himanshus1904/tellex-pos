@@ -1,0 +1,32 @@
+# ---- never commit: signing keys, licence key, passwords, local machine paths
+keys/
+keystore.properties
+local.properties
+*.keystore
+*.jks
+*.tlxkey
+*passphrase*
+.env
+.env.*
+!.env.example
+deploy/.env
+
+# ---- build output and tools
+.gradle/
+.kotlin/
+build/
+**/build/
+.idea/
+*.iml
+node_modules/
+dist/
+.vercel/
+*.apk
+*.aab
+*.exe
+web/.vite/
+print-helper/bin/
+
+# ---- local machine setup (paths only)
+env.sh
+.DS_Store

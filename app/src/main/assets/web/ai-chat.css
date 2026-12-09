@@ -1,0 +1,50 @@
+/* Tellex AI chat widget (LAN pages + owner portal). */
+.txai-fab { position: fixed; right: 22px; bottom: 22px; z-index: 80; display: inline-flex; align-items: center; gap: 8px; border: 0; cursor: pointer;
+  padding: 13px 20px; border-radius: 999px; color: #fff; font: inherit; font-weight: 700; font-size: 15.5px;
+  background: linear-gradient(135deg, #0B1F4B, #1D4ED8 55%, #3B82F6); box-shadow: 0 10px 30px rgba(29, 78, 216, .38), 0 2px 6px rgba(11, 31, 75, .2); }
+.txai-fab:hover { filter: brightness(1.06); }
+.txai-fab .txai-spark { font-size: 17px; }
+.txai-fab.hidden { display: none; }
+.txai-panel { position: fixed; right: 22px; bottom: 22px; z-index: 81; width: min(440px, calc(100vw - 24px)); height: min(680px, calc(100vh - 44px));
+  background: #fff; border: 1px solid var(--line); border-radius: 20px; box-shadow: 0 24px 70px rgba(11, 31, 75, .32); display: none; flex-direction: column; overflow: hidden; }
+.txai-panel.open { display: flex; animation: txaiIn .16s ease-out; }
+@keyframes txaiIn { from { transform: translateY(12px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (max-width: 520px) { .txai-panel { right: 0; bottom: 0; width: 100vw; height: 100vh; border-radius: 0; } .txai-fab { right: 14px; bottom: 14px; } }
+.txai-head { display: flex; align-items: center; gap: 8px; padding: 14px 14px 14px 18px; color: #fff; background: linear-gradient(90deg, #0B1F4B, #1E40AF 60%, #2563EB); }
+.txai-ht { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.txai-ht b { font-size: 16.5px; } .txai-ht span { font-size: 12.5px; opacity: .85; }
+.txai-hb { border: 0; background: rgba(255, 255, 255, .16); color: #fff; border-radius: 8px; padding: 7px 10px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.txai-hb:hover { background: rgba(255, 255, 255, .26); }
+.txai-log { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; background: var(--paper); }
+.txai-msg { max-width: 92%; border-radius: 16px; padding: 10px 14px; font-size: 15px; line-height: 1.5; word-wrap: break-word; }
+.txai-msg p { margin: 0 0 6px; } .txai-msg p:last-child { margin-bottom: 0; }
+.txai-msg ul, .txai-msg ol { margin: 4px 0 6px; padding-left: 20px; } .txai-msg li { margin: 2px 0; }
+.txai-msg code { background: var(--paper); border-radius: 5px; padding: 1px 5px; font-size: 13.5px; }
+.txai-msg .txai-h { font-weight: 700; margin-top: 4px; }
+.txai-msg.me { align-self: flex-end; background: var(--brand); color: #fff; border-bottom-right-radius: 6px; }
+.txai-msg.bot { align-self: flex-start; background: #fff; border: 1px solid var(--line); border-bottom-left-radius: 6px; color: var(--ink); box-shadow: 0 1px 2px rgba(11, 31, 75, .05); }
+.txai-steps { display: flex; flex-direction: column; gap: 3px; }
+.txai-steps:not(:empty) { margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px dashed var(--line); }
+.txai-step { font-size: 12.5px; color: var(--muted); } .txai-step.run { color: var(--brand); } .txai-step.err { color: var(--danger); }
+.txai-plan { margin: 0 0 4px; padding-left: 18px; font-size: 12.5px; color: var(--muted); } .txai-plan li.done { text-decoration: line-through; opacity: .7; }
+.txai-tw { overflow-x: auto; margin: 6px 0; }
+.txai-table { border-collapse: collapse; font-size: 13.5px; width: 100%; }
+.txai-table th, .txai-table td { border-bottom: 1px solid var(--line); padding: 5px 8px; text-align: left; white-space: nowrap; }
+.txai-table th { color: var(--muted); font-weight: 600; } .txai-table td.n { text-align: right; font-variant-numeric: tabular-nums; }
+.txai-typing { display: inline-flex; gap: 4px; padding: 4px 0; } .txai-typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--brand); opacity: .35; animation: txaiDot 1s infinite; }
+.txai-typing i:nth-child(2) { animation-delay: .15s; } .txai-typing i:nth-child(3) { animation-delay: .3s; }
+@keyframes txaiDot { 50% { opacity: 1; transform: translateY(-2px); } }
+.txai-err { color: var(--danger); font-weight: 600; font-size: 14px; margin-top: 4px; }
+.txai-note { color: var(--muted); font-size: 13px; margin-top: 4px; }
+.txai-am { display: inline-block; margin-top: 8px; background: var(--pay); color: #fff; text-decoration: none; border-radius: 999px; padding: 6px 12px; font-size: 13.5px; font-weight: 700; }
+.txai-fb { display: flex; gap: 6px; margin-top: 8px; } .txai-fb button { border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 2px 8px; cursor: pointer; font-size: 14px; }
+.txai-fb button.on { border-color: var(--brand); background: var(--brand-soft); } .txai-fb button:disabled { cursor: default; }
+.txai-sugg { display: flex; flex-wrap: wrap; gap: 8px; }
+.txai-chip { border: 1px solid var(--line); background: #fff; color: var(--brand); border-radius: 999px; padding: 7px 12px; font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; text-align: left; }
+.txai-chip:hover { border-color: var(--brand); background: var(--brand-soft); }
+.txai-foot { display: flex; gap: 8px; padding: 12px; border-top: 1px solid var(--line); background: #fff; align-items: flex-end; }
+.txai-in { flex: 1; resize: none; border: 1.5px solid var(--line-strong, #C5CEDB); border-radius: 12px; padding: 10px 12px; font: inherit; font-size: 15px; max-height: 140px; color: var(--ink); }
+.txai-in:focus { outline: 2px solid var(--brand); border-color: transparent; }
+.txai-send { border: 0; border-radius: 12px; padding: 11px 16px; background: var(--brand); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.txai-send.stop { background: var(--danger); }
+@media print { .txai-fab, .txai-panel { display: none !important; } }
