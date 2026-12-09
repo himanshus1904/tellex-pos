@@ -137,6 +137,11 @@ class PosApiTest {
         assertEquals("42000", bill["brief"]!!.jsonObject.s("total")); assertEquals("PAID", bill["brief"]!!.jsonObject.s("status"))
         assertEquals(billId, client.get("/v1/outlets/$o/bills") { bearer(login(owner)) }.arr().single().jsonObject.s("id"))
 
+        // a cashier may not cancel a paid bill alone: the refusal names the permission so the screen can ask a manager
+        val void = client.post("/v1/pos/bills/$billId/void") { dev(counter.token, cashier); jsonBody("""{"reason":"wrong table"}""") }
+        assertEquals(HttpStatusCode.Forbidden, void.status)
+        assertEquals("APPROVAL_NEEDED", void.obj().s("code")); assertEquals("VOID_BILL", void.obj().s("perm"))
+
         // bad input is a clear 400, not a crash
         assertEquals("a bad id in the path is simply not found", HttpStatusCode.NotFound, client.get("/v1/pos/orders/not-a-uuid") { dev(counter.token, cashier) }.status)
         val badId = client.post("/v1/pos/orders/submit") { dev(phone.token, waiter); jsonBody("""{"type":"DINE_IN","lines":[{"itemId":"nope","qty":1}],"requestId":"r-bad-0001"}""") }
@@ -175,5 +180,16 @@ class PosApiTest {
                 assertTrue(got, got.contains("\"day\""))
             }
         } finally { bg.cancel() }
+    }
+
+    @Test fun severalDevicesCanBeSetUpTogether() = run { _ ->
+        val o = client.post("/v1/signup") { bearer(login(owner)); jsonBody("""{"businessName":"Spice Route","city":"Pune","ownerName":"Asha"}""") }.obj()["outlets"]!!.jsonArray[0].jsonObject.s("id")
+        val codes = (1..6).map { web("/v1/outlets/$o/device-codes", """{"kind":"WAITER"}""").s("code") }
+        // the owner made codes for six phones before walking over to them: the newest five work, the oldest was closed
+        assertEquals(HttpStatusCode.Unauthorized, client.post("/v1/devices/register") { jsonBody("""{"code":"${codes[0]}"}""") }.status)
+        codes.drop(1).forEach { c ->
+            val r = client.post("/v1/devices/register") { jsonBody("""{"code":"$c","platform":"android"}""") }
+            assertEquals(r.bodyAsText(), HttpStatusCode.OK, r.status)
+        }
     }
 }

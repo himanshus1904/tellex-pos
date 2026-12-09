@@ -18,7 +18,8 @@ import java.util.concurrent.ConcurrentHashMap
 val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; explicitNulls = false }
 
 /** A refusal with a message safe to show to the user. */
-class ApiError(val status: HttpStatusCode, val code: String, message: String) : Exception(message)
+/** [perm] names the permission when [code] is APPROVAL_NEEDED, so the device can ask a manager for exactly that. */
+class ApiError(val status: HttpStatusCode, val code: String, message: String, val perm: String? = null) : Exception(message)
 
 fun bad(msg: String, code: String = "BAD_REQUEST") = ApiError(HttpStatusCode.BadRequest, code, msg)
 fun denied(msg: String = "Not allowed.") = ApiError(HttpStatusCode.Forbidden, "FORBIDDEN", msg)
@@ -26,7 +27,7 @@ fun unauth(msg: String = "Please sign in again.") = ApiError(HttpStatusCode.Unau
 fun notFound(msg: String = "Not found.") = ApiError(HttpStatusCode.NotFound, "NOT_FOUND", msg)
 
 /** [hi] is the Hindi text of [error] when the rule has one (counter screens show the chosen language). */
-@Serializable class ErrorBody(val error: String, val code: String, val hi: String? = null)
+@Serializable class ErrorBody(val error: String, val code: String, val hi: String? = null, val perm: String? = null)
 
 private fun sqlState(e: Throwable): String? {
     var c: Throwable? = e
@@ -50,7 +51,7 @@ suspend fun ApplicationCall.handle(block: suspend () -> Any) {
             else -> respondText("{\"ok\":true}", ContentType.Application.Json)
         }
     } catch (e: ApiError) {
-        respondText(json.encodeToString(ErrorBody.serializer(), ErrorBody(e.message ?: "", e.code)), ContentType.Application.Json, e.status)
+        respondText(json.encodeToString(ErrorBody.serializer(), ErrorBody(e.message ?: "", e.code, perm = e.perm)), ContentType.Application.Json, e.status)
     } catch (e: com.tellex.pos.core.PosError) {
         // a POS rule (day not started, bill already paid, …), in English and Hindi
         respondText(json.encodeToString(ErrorBody.serializer(), ErrorBody(e.msg.en, "RULE", e.msg.hi)), ContentType.Application.Json, HttpStatusCode.Conflict)

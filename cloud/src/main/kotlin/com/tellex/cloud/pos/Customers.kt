@@ -268,8 +268,9 @@ class Customers(private val db: Db, private val devices: Devices, private val ev
     }
 
     /** Money into the customer's wallet at this outlet, with the outlet's top-up bonus. Idempotent on [requestId]. */
-    suspend fun topUp(who: Who, customerId: UUID, amount: Long, mode: String, requestId: String? = null): TopUpRes {
+    suspend fun topUp(who: Who, customerId: UUID, amount: Long, mode: String, requestId: String? = null, note: String = ""): TopUpRes {
         checkMoney(amount, mode, requestId)
+        val saved = note.trim().take(200).let { if (it.isEmpty()) mode else "$mode · $it" }
         return db.tx(who.scope) {
             authorize(devices, who, Perm.CUSTOMERS)
             val out = who.outletId
@@ -289,7 +290,7 @@ class Customers(private val db: Db, private val devices: Devices, private val ev
             val before = lockAccount(out, customerId).second
             update("UPDATE customer_accounts SET wallet_balance = wallet_balance + ?, updated_at = now() WHERE outlet_id = ? AND customer_id = ?", amount + bonus, out, customerId)
             val tid = one("""INSERT INTO wallet_txns(outlet_id, customer_id, type, amount, note, created_by, created_by_account, request_id)
-                             VALUES (?, ?, 'TOPUP', ?, ?, ?, ?, ?) RETURNING id""", out, customerId, amount, mode, who.staffId, who.accountId, requestId) { it.uuid("id")!! }!!
+                             VALUES (?, ?, 'TOPUP', ?, ?, ?, ?, ?) RETURNING id""", out, customerId, amount, saved, who.staffId, who.accountId, requestId) { it.uuid("id")!! }!!
             if (bonus > 0) update("INSERT INTO wallet_txns(outlet_id, customer_id, type, amount, note, created_by, created_by_account) VALUES (?, ?, 'BONUS', ?, ?, ?, ?)",
                 out, customerId, bonus, "for $tid", who.staffId, who.accountId)
             postJournal(out, JournalLines("WALLET_TOPUP", tid.toString(), "Wallet top-up $name")

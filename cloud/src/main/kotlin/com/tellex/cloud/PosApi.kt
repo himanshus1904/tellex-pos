@@ -231,7 +231,7 @@ fun Route.posApi(app: CloudApp, limited: suspend ApplicationCall.(suspend () -> 
         call.limited { val r = call.receiveJson<MoneyReq>(4096); S.customers.receive(call.staff(), call.uuid("cid"), r.amount, r.mode, r.reference, r.note, r.requestId).toJson() }
     }
     post("/v1/pos/customers/{cid}/topup") {
-        call.limited { val r = call.receiveJson<MoneyReq>(4096); S.customers.topUp(call.staff(), call.uuid("cid"), r.amount, r.mode, r.requestId).toJson() }
+        call.limited { val r = call.receiveJson<MoneyReq>(4096); S.customers.topUp(call.staff(), call.uuid("cid"), r.amount, r.mode, r.requestId, r.note).toJson() }
     }
 
     get("/v1/pos/expense-heads") { call.limited { S.expenses.heads(call.staff()).toJson() } }
@@ -372,7 +372,7 @@ fun Route.posApi(app: CloudApp, limited: suspend ApplicationCall.(suspend () -> 
         call.limited { val r = call.receiveJson<MoneyReq>(4096); S.customers.receive(call.web(), call.uuid("cid"), r.amount, r.mode, r.reference, r.note, r.requestId).toJson() }
     }
     post("/v1/outlets/{id}/customers/{cid}/topup") {
-        call.limited { val r = call.receiveJson<MoneyReq>(4096); S.customers.topUp(call.web(), call.uuid("cid"), r.amount, r.mode, r.requestId).toJson() }
+        call.limited { val r = call.receiveJson<MoneyReq>(4096); S.customers.topUp(call.web(), call.uuid("cid"), r.amount, r.mode, r.requestId, r.note).toJson() }
     }
 
     get("/v1/outlets/{id}/expense-heads") { call.limited { S.expenses.heads(call.webRead(), includeInactive = true).toJson() } }

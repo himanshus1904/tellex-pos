@@ -38,6 +38,8 @@ class Devices(private val db: Db, private val cfg: CloudConfig, private val tena
         const val STAFF_COOKIE = "tlx_staff"
         const val STAFF_HEADER = "X-Staff-Session"
         const val CODE_MINUTES = 10L
+        /** Unused registration codes one person may have open at an outlet at the same time. */
+        const val OPEN_CODES = 5
         const val MAX_PIN_TRIES = 5
         private const val ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
         fun lockMillis(failed: Int): Long = (30_000L shl (failed - MAX_PIN_TRIES).coerceIn(0, 6)).coerceAtMost(30 * 60_000L)
@@ -63,8 +65,11 @@ class Devices(private val db: Db, private val cfg: CloudConfig, private val tena
                 requireOutlet(me, outlet, "OWNER", "MANAGER")
                 outletState(outlet).reason?.let { throw bad(it) }
             }
-            // older unused codes of the same outlet stop working: only the newest one is ever valid
-            update("UPDATE device_codes SET expires_at = now() WHERE outlet_id = ? AND used_at IS NULL AND expires_at > now() AND created_by = ?", outlet, me.id)
+            // several devices are often set up together (counter, waiter phones, kitchen screen), so a few codes may be
+            // open at once; beyond OPEN_CODES the oldest unused ones stop working. Each code works once, for 10 minutes.
+            update("""UPDATE device_codes SET expires_at = now() WHERE id IN (
+                          SELECT id FROM device_codes WHERE outlet_id = ? AND used_at IS NULL AND expires_at > now() AND created_by = ?
+                          ORDER BY created_at DESC OFFSET ?)""", outlet, me.id, OPEN_CODES - 1)
             update("INSERT INTO device_codes(outlet_id, code_hash, kind, name, created_by, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
                 outlet, hash("code:$code"), r.kind, Validators.cleanName(r.name, 40), me.id, java.time.Instant.ofEpochMilli(expires))
             auditAs(Actor(accountId = me.id, outletId = outlet, ip = ip), "DEVICE_CODE", r.kind)
@@ -291,11 +296,11 @@ class Devices(private val db: Db, private val cfg: CloudConfig, private val tena
      */
     fun Tx.authorize(c: StaffCtx, perm: Perm, approval: String?): Pair<UUID, String>? {
         if (c.has(perm)) return null
-        val t = approval?.takeIf { it.length in 20..100 } ?: throw ApiError(HttpStatusCode.Forbidden, "APPROVAL_NEEDED", "Manager approval needed for: ${perm.label.en}")
+        val t = approval?.takeIf { it.length in 20..100 } ?: throw ApiError(HttpStatusCode.Forbidden, "APPROVAL_NEEDED", "Manager approval needed for: ${perm.label.en}", perm.name)
         return one("""UPDATE approvals a SET used_at = now() FROM staff s WHERE a.token_hash = ? AND a.outlet_id = ? AND a.perm = ? AND a.used_at IS NULL
                       AND a.expires_at > now() AND s.id = a.approver_id RETURNING a.approver_id, s.name""", hash("approval:$t"), c.dev.outletId, perm.name) {
             it.uuid("approver_id")!! to it.getString("name")
-        } ?: throw ApiError(HttpStatusCode.Forbidden, "APPROVAL_NEEDED", "The approval has expired or was already used. Ask again.")
+        } ?: throw ApiError(HttpStatusCode.Forbidden, "APPROVAL_NEEDED", "The approval has expired or was already used. Ask again.", perm.name)
     }
 
     // ---------------------------------------------------------------- website: devices of an outlet
