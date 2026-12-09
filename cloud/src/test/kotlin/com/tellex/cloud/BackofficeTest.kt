@@ -130,7 +130,8 @@ class BackofficeTest {
     // ---------------------------------------------------------------- customers
 
     @Test fun customersAreSharedAcrossOutletsButCreditIsPerOutlet() {
-        val id = go { customers.save(cashier, CustomerIn(name = "  Ramesh   Kumar ", phone = "9812345678", isCredit = true, creditLimit = 500000, gstin = "29abcde1234f1zw")) }
+        assertRule("Only an owner or manager can give credit") { customers.save(cashier, CustomerIn(name = "Ramesh", phone = "9812345678", isCredit = true)) }
+        val id = go { customers.save(owner, CustomerIn(name = "  Ramesh   Kumar ", phone = "9812345678", isCredit = true, creditLimit = 500000, gstin = "29abcde1234f1zw")) }
         val here = go { customers.get(cashier, id) }
         assertEquals("Ramesh Kumar", here.name)
         assertEquals("29ABCDE1234F1ZW", here.gstin)
@@ -161,7 +162,7 @@ class BackofficeTest {
     }
 
     @Test fun duesReceiptsAreExactIdempotentAndBalanced() {
-        val id = go { customers.save(cashier, CustomerIn(name = "Ramesh", phone = "9812345678", isCredit = true)) }
+        val id = go { customers.save(owner, CustomerIn(name = "Ramesh", phone = "9812345678", isCredit = true)) }
         assertRule("no dues") { customers.receive(cashier, id, 100, "CASH") }
         creditSale(outlet, id, 50000)
         assertEquals(listOf(id), go { customers.withDues(cashier) }.map { it.id })
@@ -192,7 +193,7 @@ class BackofficeTest {
     }
 
     @Test fun parallelReceiptsNeverTakeMoreThanTheDue() {
-        val id = go { customers.save(cashier, CustomerIn(name = "Ramesh", phone = "9812345678", isCredit = true)) }
+        val id = go { customers.save(owner, CustomerIn(name = "Ramesh", phone = "9812345678", isCredit = true)) }
         creditSale(outlet, id, 50000)
         val ok = runBlocking(Dispatchers.IO) {
             (1..10).map { async { runCatching { customers.receive(cashier, id, 10000, "CASH") }.isSuccess } }.awaitAll()

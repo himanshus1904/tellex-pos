@@ -143,13 +143,24 @@ class Customers(private val db: Db, private val devices: Devices, private val ev
     private fun Tx.phoneOwner(business: UUID, phone: String): Pair<UUID, String>? =
         one("SELECT id, name FROM customers WHERE business_id = ? AND phone = ?", business, phone) { it.uuid("id")!! to it.getString("name") }
 
+    /**
+     * Giving credit, or changing a credit limit, is a manager's decision: a cashier could otherwise lift a limit (0 = no
+     * limit) and let food go on unlimited credit. The cashier can still pick a credit customer and bill within the limit.
+     */
+    private fun mayGiveCredit(who: Who) {
+        if (!who.has(Perm.CREDIT_OVER_LIMIT))
+            rule("Only an owner or manager can give credit or change a credit limit.", "उधार देना या उधार सीमा बदलना सिर्फ़ मालिक या मैनेजर कर सकते हैं।")
+    }
+
     private fun Tx.insert(who: Who, c: CustomerIn): UUID {
         phoneOwner(who.businessId, c.phone)?.let { rule("This mobile number already belongs to ${it.second}.", "यह मोबाइल नंबर पहले से ${it.second} का है।") }
         val id = one("""INSERT INTO customers(business_id, name, phone, address, gstin, msg_consent_at, msg_opt_out)
                         VALUES (?, ?, ?, ?, ?, CASE WHEN ? THEN now() END, ?) RETURNING id""",
             who.businessId, c.name, c.phone, c.address, c.gstin, c.consent && !c.optOut, c.optOut) { it.uuid("id")!! }!!
-        if (c.isCredit || c.creditLimit > 0)
+        if (c.isCredit || c.creditLimit > 0) {
+            mayGiveCredit(who)
             update("INSERT INTO customer_accounts(outlet_id, customer_id, is_credit, credit_limit) VALUES (?, ?, ?, ?)", who.outletId, id, c.isCredit, c.creditLimit)
+        }
         posAudit(who, "CUSTOMER_CREATE", "customer", id, "${c.name} ${c.phone.take(2)}xxxxxx${c.phone.takeLast(2)} credit=${c.isCredit} consent=${c.consent} optOut=${c.optOut}")
         return id
     }
@@ -174,9 +185,12 @@ class Customers(private val db: Db, private val devices: Devices, private val ev
                     it.getBoolean(1) to it.getLong(2)
                 }
                 if (acc == null) {
-                    if (c.isCredit || c.creditLimit > 0)
+                    if (c.isCredit || c.creditLimit > 0) {
+                        mayGiveCredit(who)
                         update("INSERT INTO customer_accounts(outlet_id, customer_id, is_credit, credit_limit) VALUES (?, ?, ?, ?)", who.outletId, c.id, c.isCredit, c.creditLimit)
+                    }
                 } else if (acc != (c.isCredit to c.creditLimit)) {
+                    mayGiveCredit(who)
                     update("UPDATE customer_accounts SET is_credit = ?, credit_limit = ?, updated_at = now() WHERE outlet_id = ? AND customer_id = ?", c.isCredit, c.creditLimit, who.outletId, c.id)
                 }
                 posAudit(who, "CUSTOMER_UPDATE", "customer", c.id,

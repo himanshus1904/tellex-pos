@@ -117,6 +117,16 @@ class CloudTest {
         assertEquals(HttpStatusCode.Unauthorized, client.get("/v1/me") { header("Authorization", "Bearer not-a-real-token-xxxxxxxxxxxx") }.status)
     }
 
+    @Test fun aNumberGetsOnlySoManyCodesADay() = run { app ->
+        app.db.tx(Scope.SYSTEM) {
+            repeat(Auth.OTP_PER_DAY.toInt()) { update("INSERT INTO otp_requests(phone, code_hash, expires_at, created_at) VALUES ('9876500000', 'x', now(), now() - interval '2 hours')") }
+            update("INSERT INTO otp_requests(phone, code_hash, expires_at, created_at) VALUES ('9876511111', 'x', now(), now() - interval '25 hours')")
+        }
+        val r = client.post("/v1/auth/otp") { jsonBody("""{"phone":"9876500000"}""") }
+        assertEquals(HttpStatusCode.TooManyRequests, r.status); assertTrue(r.bodyAsText().contains("tomorrow"))
+        assertEquals("yesterday's codes do not count", HttpStatusCode.OK, client.post("/v1/auth/otp") { jsonBody("""{"phone":"9876511111"}""") }.status)
+    }
+
     @Test fun portalCookieWritesNeedTheSafetyHeader() = run {
         val otp = client.post("/v1/auth/otp") { jsonBody("""{"phone":"9876543210"}""") }.obj().s("testCode")
         val r = client.post("/v1/auth/verify") { header("X-Tellex-Portal", "1"); jsonBody("""{"phone":"9876543210","code":"$otp"}""") }

@@ -21,11 +21,11 @@ work = "2.10.0"
 junit = "4.13.2"
 robolectric = "4.14.1"
 androidxTestCore = "1.6.1"
-ktor = "3.0.3"
+ktor = "3.3.3"
 zxingEmbedded = "4.3.0"
-postgres = "42.7.4"
+postgres = "42.7.15"
 hikari = "6.2.1"
-logback = "1.5.12"
+logback = "1.5.38"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }

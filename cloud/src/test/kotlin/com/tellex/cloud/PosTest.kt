@@ -117,10 +117,10 @@ class PosTest {
     }
 
     /** A one-time manager approval for [perm], as if the owner typed their PIN on this device. */
-    private fun approval(perm: String): String {
+    private fun approval(perm: String, forWho: StaffCtx): String {
         val t = Secrets.token()
-        sys { update("INSERT INTO approvals(token_hash, outlet_id, perm, approver_id, expires_at) VALUES (?, ?, ?, ?, now() + interval '2 minutes')",
-            Secrets.sha256("$PEPPER:approval:$t"), outlet, perm, owner.staffId) }
+        sys { update("INSERT INTO approvals(token_hash, outlet_id, perm, approver_id, requested_by, expires_at) VALUES (?, ?, ?, ?, ?, now() + interval '2 minutes')",
+            Secrets.sha256("$PEPPER:approval:$t"), outlet, perm, owner.staffId, forWho.staffId) }
         return t
     }
 
@@ -194,7 +194,7 @@ class PosTest {
         // free (NC) items need a reason and a manager
         assertRule("reason for free") { orders.submit(waiter, "DINE_IN", tables[1], null, listOf(Line(lassi, 1)), rid(), nc = true) }
         assertApproval { orders.submit(waiter, "DINE_IN", tables[1], null, listOf(Line(lassi, 1)), rid(), nc = true, ncReason = "Guest of owner") }
-        go { orders.submit(waiter, "DINE_IN", tables[1], null, listOf(Line(lassi, 1)), rid(), nc = true, ncReason = "Guest of owner", approval = approval("NC_KOT")) }
+        go { orders.submit(waiter, "DINE_IN", tables[1], null, listOf(Line(lassi, 1)), rid(), nc = true, ncReason = "Guest of owner", approval = approval("NC_KOT", waiter)) }
         assertEquals(1L, long("SELECT count(*) FROM order_items WHERE is_nc"))
         assertEquals(owner.staffId, sys { one("SELECT approver_id FROM kots WHERE is_nc") { it.getObject(1) } })
     }
@@ -257,7 +257,7 @@ class PosTest {
         assertApproval { billing.createBill(cashier, listOf(o), Discount.Percent(2000), "Regular", null) }
         val version = sys { one("SELECT version FROM orders WHERE id = ?", o) { it.getInt(1) } }!!
         assertRule("changed on another device") { billing.createBill(cashier, listOf(o), null, "", null, expectedVersions = mapOf(o to version - 1)) }
-        val bill = go { billing.createBill(cashier, listOf(o), Discount.Percent(2000), "Regular", approval("HIGH_DISCOUNT"), expectedVersions = mapOf(o to version)) }
+        val bill = go { billing.createBill(cashier, listOf(o), Discount.Percent(2000), "Regular", approval("HIGH_DISCOUNT", cashier), expectedVersions = mapOf(o to version)) }
         assertEquals("20%", sys { one("SELECT discount_label FROM bills WHERE id = ?", bill) { it.getString(1) } })
         assertEquals(8800L, long("SELECT discount FROM bills WHERE id = ?", bill))
         assertEquals("BILLED", sys { one("SELECT status FROM orders WHERE id = ?", o) { it.getString(1) } })
@@ -298,7 +298,7 @@ class PosTest {
         assertEquals(25200L, total)
         assertRule("Wallet balance is only") { billing.settle(cashier, bill, listOf(PayIn("WALLET", 6000, customerId = cust), PayIn("CASH", total - 6000)), rid()) }
         assertApproval { billing.settle(cashier, bill, listOf(PayIn("WALLET", 5000, customerId = cust), PayIn("CREDIT", total - 5000, customerId = cust)), rid()) }
-        go { billing.settle(cashier, bill, listOf(PayIn("WALLET", 5000, customerId = cust), PayIn("CREDIT", total - 5000, customerId = cust)), rid(), approval("CREDIT_OVER_LIMIT")) }
+        go { billing.settle(cashier, bill, listOf(PayIn("WALLET", 5000, customerId = cust), PayIn("CREDIT", total - 5000, customerId = cust)), rid(), approval("CREDIT_OVER_LIMIT", cashier)) }
         assertEquals(20200L, long("SELECT outstanding FROM customer_accounts WHERE customer_id = ?", cust))
         assertEquals(0L, long("SELECT wallet_balance FROM customer_accounts WHERE customer_id = ?", cust))
         assertEquals(2L, long("SELECT stock_qty FROM outlet_item_settings WHERE item_id = ?", coke))
@@ -333,10 +333,16 @@ class PosTest {
         val paneerLine = sys { one("SELECT id FROM order_items WHERE menu_item_id = ?", paneer) { it.getObject(1) as UUID }!! }
         assertRule("enter a reason") { orders.cancelItem(waiter, paneerLine, 1, "", null) }
         assertApproval { orders.cancelItem(waiter, paneerLine, 1, "Customer changed mind", null) }
-        go { orders.cancelItem(waiter, paneerLine, 1, "Customer changed mind", approval("CANCEL_ITEM")) }
+        go { orders.cancelItem(waiter, paneerLine, 1, "Customer changed mind", approval("CANCEL_ITEM", waiter)) }
         assertEquals(2L, long("SELECT qty FROM order_items WHERE id = ?", paneerLine))
         assertEquals(1L, long("SELECT qty FROM order_items WHERE menu_item_id = ? AND status = 'CANCELLED'", paneer))
         assertRule("between 1 and 2") { orders.cancelItem(owner, paneerLine, 5, "x", null) }
+        // a manager's approval is for the person who asked: another waiter cannot use it
+        val other = staff(Role.WAITER, "Other waiter")
+        val forWaiter = approval("CANCEL_ITEM", waiter)
+        assertApproval { orders.cancelItem(other, paneerLine, 1, "Customer changed mind", forWaiter) }
+        go { orders.cancelItem(waiter, paneerLine, 1, "Customer changed mind", forWaiter) }
+        assertEquals(1L, long("SELECT qty FROM order_items WHERE id = ?", paneerLine))
 
         val barKot = sys { one("SELECT k.id FROM kots k JOIN kitchens c ON c.id = k.kitchen_id WHERE c.name = 'Bar'") { it.getObject(1) as UUID }!! }
         go { orders.cancelKot(owner, barKot, "Spilled", null) }
@@ -346,7 +352,7 @@ class PosTest {
         go { orders.cancelOrder(owner, r.orderId, "Left", null) }
         assertEquals("CANCELLED", sys { one("SELECT status FROM orders WHERE id = ?", r.orderId) { it.getString(1) } })
         assertEquals(0L, long("SELECT count(*) FROM order_items WHERE status = 'ACTIVE'"))
-        assertEquals(listOf("kots:2", "cancelSlip:1", "cancelSlip:1", "cancelSlip:1"), ev.log)
+        assertEquals(listOf("kots:2", "cancelSlip:1", "cancelSlip:1", "cancelSlip:1", "cancelSlip:1"), ev.log)
     }
 
     @Test fun moveMergeAndSplitTables() {

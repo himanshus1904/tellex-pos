@@ -2,6 +2,8 @@
 
 package com.tellex.cloud.pos
 
+import kotlinx.serialization.decodeFromString
+
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.UseSerializers
 
@@ -347,6 +349,13 @@ class Setup(private val db: Db, private val devices: Devices, private val events
                 if (kind !in wanted) rule(
                     if (p.connection == "WINDOWS") "A computer printer is printed by the Tellex print helper. Choose the helper." else "Network and Bluetooth printers are printed by an Android counter. Choose the counter.",
                     if (p.connection == "WINDOWS") "कंप्यूटर प्रिंटर Tellex प्रिंट हेल्पर से छपता है। हेल्पर चुनें।" else "नेटवर्क और ब्लूटूथ प्रिंटर Android काउंटर से छपते हैं। काउंटर चुनें।")
+                // a computer printer must be one the helper found on that computer (the helper checks again before printing)
+                if (p.connection == "WINDOWS") {
+                    val found = one("SELECT local_printers::text FROM devices WHERE id = ?", p.stationDeviceId) { it.getString(1) }
+                        ?.let { runCatching { kotlinx.serialization.json.Json.decodeFromString<List<String>>(it) }.getOrNull() }.orEmpty()
+                    if (found.isNotEmpty() && found.none { it.equals(addr, ignoreCase = true) })
+                        rule("That printer is not on the helper's computer. Choose one of its printers.", "यह प्रिंटर हेल्पर वाले कंप्यूटर पर नहीं है। उसके प्रिंटरों में से चुनें।")
+                }
             }
             val id = if (p.id == null) one("""INSERT INTO printers(outlet_id, name, connection, address, port, paper_mm, station_device_id, is_bill_printer, active)
                                                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id""",

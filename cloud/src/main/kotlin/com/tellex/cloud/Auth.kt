@@ -2,7 +2,6 @@ package com.tellex.cloud
 
 import com.tellex.pos.integrations.HttpEngine
 import com.tellex.pos.integrations.HttpProfile
-import com.tellex.pos.integrations.JdkHttpTransport
 import com.tellex.pos.integrations.SendContext
 import com.tellex.pos.integrations.SendOutcome
 import io.ktor.http.HttpHeaders
@@ -33,7 +32,7 @@ data class Me(val id: UUID, val phone: String, val name: String, val admin: Bool
  */
 class Auth(private val db: Db, private val cfg: CloudConfig) {
     private val log = LoggerFactory.getLogger("auth")
-    private val transport = JdkHttpTransport()
+    private val transport = SafeHttpTransport()
     private val otpProfile: HttpProfile? = cfg.otpProfileJson.takeIf { it.isNotBlank() }?.let { json.decodeFromString(HttpProfile.serializer(), it) }
 
     init {
@@ -44,7 +43,10 @@ class Auth(private val db: Db, private val cfg: CloudConfig) {
         const val COOKIE = "tlx_portal"
         const val SESSION_DAYS = 30L
         const val OTP_MINUTES = 5L
+        const val OTP_PER_DAY = 12L
     }
+    /** Sign-in codes Tellex sends in an hour, across everyone (TELLEX_OTP_HOURLY_MAX); beyond it sign-in waits. */
+    private val otpHourly = System.getenv("TELLEX_OTP_HOURLY_MAX")?.toLongOrNull()?.coerceAtLeast(10) ?: 3000L
 
     private fun hash(s: String) = Secrets.sha256(cfg.pepper + ":" + s)
 
@@ -55,6 +57,11 @@ class Auth(private val db: Db, private val cfg: CloudConfig) {
             val recentPhone = long("SELECT COUNT(*) FROM otp_requests WHERE phone = ? AND created_at > now() - interval '15 minutes'", phone)
             val recentIp = long("SELECT COUNT(*) FROM otp_requests WHERE ip = ? AND created_at > now() - interval '1 hour'", ip)
             if (recentPhone >= 5 || recentIp >= 30) throw ApiError(HttpStatusCode.TooManyRequests, "TOO_MANY", "Too many codes requested. Please wait 15 minutes.")
+            // a day's cap per phone (guessing stays hopeless) and an hourly ceiling for all of Tellex (SMS cost)
+            if (long("SELECT COUNT(*) FROM otp_requests WHERE phone = ? AND created_at > now() - interval '1 day'", phone) >= OTP_PER_DAY)
+                throw ApiError(HttpStatusCode.TooManyRequests, "TOO_MANY", "Too many codes for this number today. Please try again tomorrow or contact your Account Manager.")
+            if (long("SELECT COUNT(*) FROM otp_requests WHERE created_at > now() - interval '1 hour'") >= otpHourly)
+                throw ApiError(HttpStatusCode.ServiceUnavailable, "BUSY", "Sign-in is busy right now. Please try again in a few minutes.")
             val last = one("SELECT EXTRACT(EPOCH FROM now() - created_at) FROM otp_requests WHERE phone = ? ORDER BY id DESC LIMIT 1", phone) { it.getDouble(1) }
             if (last != null && last < 30) throw ApiError(HttpStatusCode.TooManyRequests, "WAIT", "Please wait ${30 - last.toInt()} seconds before asking for another code.")
             update("UPDATE otp_requests SET used = true WHERE phone = ? AND NOT used", phone)
@@ -143,7 +150,10 @@ class Auth(private val db: Db, private val cfg: CloudConfig) {
 
     suspend fun logout(call: ApplicationCall) {
         val token = call.request.header(HttpHeaders.Authorization)?.removePrefix("Bearer ")?.trim() ?: call.request.cookies[COOKIE] ?: return
-        db.tx(Scope.SYSTEM) { update("UPDATE sessions SET revoked = true WHERE token_hash = ?", hash(token)) }
+        db.tx(Scope.SYSTEM) {
+            one("UPDATE sessions SET revoked = true WHERE token_hash = ? RETURNING account_id", hash(token)) { it.getObject(1) as java.util.UUID }
+                ?.let { with(LiveHub) { cutOffAccount(it) } }   // its open live sockets close (others of the same person reconnect)
+        }
     }
 
     fun deviceTokenHash(t: String) = hash("device:$t")

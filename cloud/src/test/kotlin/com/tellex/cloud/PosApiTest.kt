@@ -154,6 +154,49 @@ class PosApiTest {
         assertEquals("not even told it exists", HttpStatusCode.NotFound, client.get("/v1/outlets/$o/floor") { bearer(login(other)) }.status)
     }
 
+    @Test fun aCashierCannotGiveCreditOrLiftALimit() = run { _ ->
+        val signup = client.post("/v1/signup") { bearer(login(owner)); jsonBody("""{"businessName":"Spice Route","city":"Pune","ownerName":"Asha"}""") }.obj()
+        val biz = signup.s("id"); val o = signup["outlets"]!!.jsonArray[0].jsonObject.s("id")
+        val counter = device(o, "COUNTER")
+        val cashier = pin(counter, biz, "Ravi", "CASHIER", "2580")
+        val credit = client.post("/v1/pos/customers") { dev(counter.token, cashier); jsonBody("""{"name":"Mehta","phone":"9811111111","isCredit":true,"creditLimit":0}""") }
+        assertEquals(credit.bodyAsText(), HttpStatusCode.Conflict, credit.status)
+        assertTrue(credit.bodyAsText().contains("manager"))
+        // an ordinary customer is fine; giving that customer credit later is not
+        val id = client.post("/v1/pos/customers") { dev(counter.token, cashier); jsonBody("""{"name":"Mehta","phone":"9811111111"}""") }.obj().s("id")
+        assertEquals(HttpStatusCode.Conflict, client.post("/v1/pos/customers") { dev(counter.token, cashier)
+            jsonBody("""{"id":"$id","name":"Mehta","phone":"9811111111","isCredit":true,"creditLimit":500000}""") }.status)
+        // the owner on the website can
+        assertEquals(HttpStatusCode.OK, client.post("/v1/outlets/$o/customers") { bearer(login(owner))
+            jsonBody("""{"id":"$id","name":"Mehta","phone":"9811111111","isCredit":true,"creditLimit":500000}""") }.status)
+    }
+
+    @Test fun outletAccessIsCheckedOnEveryCallAndManagersStayInTheirOutlets() = run { _ ->
+        val signup = client.post("/v1/signup") { bearer(login(owner)); jsonBody("""{"businessName":"Spice Route","city":"Pune","ownerName":"Asha"}""") }.obj()
+        val biz = signup.s("id"); val a = signup["outlets"]!!.jsonArray[0].jsonObject.s("id")
+        val b = client.post("/v1/businesses/$biz/outlets") { bearer(login(owner)); jsonBody("""{"name":"Spice Route Baner"}""") }.obj().s("id")
+        val counter = device(a, "COUNTER")
+        val staffId = web("/v1/businesses/$biz/staff", """{"name":"Ravi","role":"CASHIER","pin":"2580","allOutlets":false,"outlets":["$a"]}""").s("id")
+        val login = client.post("/v1/device/login") { dev(counter.token); jsonBody("""{"staffId":"$staffId","pin":"2580"}""") }.obj().s("token")
+        assertEquals(HttpStatusCode.OK, client.get("/v1/pos/floor") { dev(counter.token, login) }.status)
+        // moved to the other outlet: the open session at this outlet stops working at once
+        web("/v1/businesses/$biz/staff", """{"id":"$staffId","name":"Ravi","role":"CASHIER","allOutlets":false,"outlets":["$b"]}""")
+        assertEquals(HttpStatusCode.Unauthorized, client.get("/v1/pos/floor") { dev(counter.token, login) }.status)
+
+        // a manager of outlet A only
+        val mgr = "9844444444"
+        web("/v1/businesses/$biz/members", """{"phone":"$mgr","name":"Manju","role":"MANAGER","allOutlets":false,"outlets":["$a"]}""")
+        suspend fun asMgr(body: String) = client.post("/v1/businesses/$biz/staff") { bearer(login(mgr)); jsonBody(body) }
+        assertEquals("a cashier for every outlet", HttpStatusCode.Forbidden, asMgr("""{"name":"Kiran","role":"CASHIER","pin":"3691","allOutlets":true}""").status)
+        assertEquals("a cashier at outlet B", HttpStatusCode.Forbidden, asMgr("""{"name":"Kiran","role":"CASHIER","pin":"3691","allOutlets":false,"outlets":["$b"]}""").status)
+        assertEquals("Ravi now works at B", HttpStatusCode.Forbidden,
+            asMgr("""{"id":"$staffId","name":"Ravi","role":"CASHIER","pin":"1470","allOutlets":false,"outlets":["$a"]}""").status)
+        val ok = asMgr("""{"name":"Kiran","role":"CASHIER","pin":"3691","allOutlets":false,"outlets":["$a"]}""")
+        assertEquals(ok.bodyAsText(), HttpStatusCode.OK, ok.status)
+        val seen = client.get("/v1/businesses/$biz/staff") { bearer(login(mgr)) }.arr().map { it.jsonObject.s("name") }
+        assertTrue("$seen", "Kiran" in seen && "Ravi" !in seen)
+    }
+
     @Test fun liveSocketPingsTheOutletsDevices() = run { app ->
         val signup = client.post("/v1/signup") { bearer(login(owner)); jsonBody("""{"businessName":"Spice Route","city":"Pune","ownerName":"Asha"}""") }.obj()
         val biz = signup.s("id"); val o = signup["outlets"]!!.jsonArray[0].jsonObject.s("id")

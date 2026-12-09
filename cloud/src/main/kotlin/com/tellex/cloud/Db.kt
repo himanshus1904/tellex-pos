@@ -38,6 +38,8 @@ data class CloudConfig(
     val webUrl: String = "",
     /** Websites allowed to call this API with cookies (CORS), e.g. https://app.example.in. The webUrl is always allowed. */
     val webOrigins: Set<String> = emptySet(),
+    /** Database connections this server keeps open (TELLEX_DB_POOL). Keep the total of all servers under Postgres' max_connections. */
+    val dbPool: Int = 16,
 ) {
     /** Every origin that may call the API from a browser with credentials. */
     val allowedOrigins: Set<String> get() = (webOrigins + listOfNotNull(webUrl.takeIf { it.isNotBlank() })).map { it.trimEnd('/').lowercase() }.toSet()
@@ -48,6 +50,10 @@ data class CloudConfig(
         fun fromEnv(e: Map<String, String> = System.getenv()): CloudConfig {
             fun req(k: String) = e[k]?.takeIf { it.isNotBlank() } ?: error("Missing environment variable $k")
             val env = e["TELLEX_ENV"] ?: "prod"
+            // test and dev hand out sign-in codes in the answer: never on a public address
+            val public = e["TELLEX_PUBLIC_URL"].orEmpty()
+            if (env != "prod" && public.isNotBlank() && !Regex("^https?://(localhost|127\\.0\\.0\\.1)(:\\d+)?(/.*)?$").matches(public))
+                error("TELLEX_ENV=$env is only for this computer, but TELLEX_PUBLIC_URL is $public. Use TELLEX_ENV=prod on a server.")
             val pepper = e["TELLEX_PEPPER"]?.takeIf { it.length >= 32 } ?: if (env == "prod") error("TELLEX_PEPPER must be at least 32 characters") else "dev-pepper-not-for-production-0000000000"
             return CloudConfig(
                 dbUrl = req("TELLEX_DB_URL"), dbUser = req("TELLEX_DB_USER"), dbPassword = e["TELLEX_DB_PASSWORD"].orEmpty(),
@@ -60,6 +66,7 @@ data class CloudConfig(
                 otpText = e["TELLEX_OTP_TEXT"]?.takeIf { "{otp}" in it } ?: "{otp} is your Tellex POS login code. It expires in 5 minutes.",
                 publicUrl = e["TELLEX_PUBLIC_URL"].orEmpty().trimEnd('/'),
                 webUrl = e["TELLEX_WEB_URL"].orEmpty().trimEnd('/'),
+                dbPool = e["TELLEX_DB_POOL"]?.toIntOrNull()?.coerceIn(4, 200) ?: 16,
                 webOrigins = e["TELLEX_WEB_ORIGINS"].orEmpty().split(',').map { it.trim().trimEnd('/') }.filter { it.startsWith("https://") || it.startsWith("http://localhost") }.toSet(),
             )
         }
@@ -75,7 +82,7 @@ class Db(cfg: CloudConfig) {
     private val log = LoggerFactory.getLogger("db")
     val ds = HikariDataSource(HikariConfig().apply {
         jdbcUrl = cfg.dbUrl; username = cfg.dbUser; password = cfg.dbPassword
-        maximumPoolSize = 16; minimumIdle = 2; isAutoCommit = false
+        maximumPoolSize = cfg.dbPool; minimumIdle = 2; isAutoCommit = false
         transactionIsolation = "TRANSACTION_READ_COMMITTED"
         connectionTimeout = 10_000; validationTimeout = 3_000; leakDetectionThreshold = 60_000
         poolName = "tellex"
@@ -100,7 +107,7 @@ class Db(cfg: CloudConfig) {
         }
     }
 
-    private val names = mapOf(1 to "init", 2 to "orders", 3 to "online", 4 to "recon", 5 to "dashboard", 6 to "ai", 7 to "tenancy", 8 to "pos", 9 to "backoffice", 10 to "print", 11 to "rewire", 12 to "online_pos", 13 to "messaging", 14 to "payouts", 15 to "drop_sync")
+    private val names = mapOf(1 to "init", 2 to "orders", 3 to "online", 4 to "recon", 5 to "dashboard", 6 to "ai", 7 to "tenancy", 8 to "pos", 9 to "backoffice", 10 to "print", 11 to "rewire", 12 to "online_pos", 13 to "messaging", 14 to "payouts", 15 to "drop_sync", 16 to "hardening")
 
     /** Runs [block] in one transaction with the row-level-security context of [scope]. */
     suspend fun <T> tx(scope: Scope, block: Tx.() -> T): T = withContext(Dispatchers.IO) {

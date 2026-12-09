@@ -6,6 +6,7 @@ import { api } from '../api'
 import { cleanPhone } from '../format'
 import type { OtpRes, SessionRes } from '../types'
 import { ErrorBox, Field, Input, Invalid, useAction } from '../ui/kit'
+import { safeNext } from '../nav'
 
 export function Login() {
   const { query } = useLocation()
@@ -23,8 +24,7 @@ export function Login() {
   }, [wait])
 
   const p = cleanPhone(phone)
-  // only a path on this site, never another address
-  const next = query.next && query.next.startsWith('/') && !query.next.startsWith('//') ? query.next : '/'
+  const next = safeNext(query.next)
 
   const send = () => a.run(async () => {
     if (!p) throw new Invalid('Enter a 10-digit mobile number.', '10 अंकों का मोबाइल नंबर लिखें।')

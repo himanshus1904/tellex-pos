@@ -57,7 +57,10 @@ class OfflineBills(private val db: Db, private val screens: Screens, private val
             val tables = query("SELECT id, name, area_id FROM dining_tables WHERE outlet_id = ? AND active ORDER BY sort_order, lower(name)", out) {
                 TableLite(it.uuid("id")!!, it.getString("name"), it.uuid("area_id")!!)
             }
+            // the PINs that work here when the internet is down. Never the owner's: a copy of a short PIN's check can be
+            // tried offline by whoever holds this counter's data, and the owner's PIN can do everything.
             val staff = query("""SELECT id, name, role, pin_hash, pin_salt, pin_version FROM staff WHERE business_id = ? AND active AND pin_hash <> ''
+                                 AND role <> 'OWNER'
                                  AND (all_outlets OR id IN (SELECT staff_id FROM staff_outlets WHERE outlet_id = ?)) ORDER BY id""", dev.businessId, out) {
                 OfflineStaff(it.uuid("id")!!, it.getString("name"), it.getString("role"), it.getString("pin_hash"), it.getString("pin_salt"), it.getInt("pin_version"))
             }
@@ -138,7 +141,15 @@ class OfflineBills(private val db: Db, private val screens: Screens, private val
             Staff(it.uuid("id")!!, it.getString("name"), Role.valueOf(it.getString("role")))
         } ?: rule("The cashier of this bill is not in the staff list.", "इस बिल का कैशियर स्टाफ़ सूची में नहीं है।")
         if (!Permissions.has(staff.role, Perm.BILL_AND_PAY, cfg.rules.ownerOnlyVoid)) review += "${staff.name}'s role cannot take payments."
-        val approver = b.approverId?.let { a -> one("SELECT id, name FROM staff WHERE id = ? AND business_id = ?", a, dev.businessId) { it.uuid("id")!! to it.getString("name") } }
+        if (one("SELECT 1 FROM staff WHERE id = ? AND (all_outlets OR id IN (SELECT staff_id FROM staff_outlets WHERE outlet_id = ?))", staff.id, out) { 1 } == null)
+            review += "${staff.name} does not work at this outlet."
+        // an approver counts only if their role may approve a discount above the limit
+        val approver = b.approverId?.let { a ->
+            one("SELECT id, name, role FROM staff WHERE id = ? AND business_id = ?", a, dev.businessId) { Triple(it.uuid("id")!!, it.getString("name"), Role.valueOf(it.getString("role"))) }
+        }?.let { (id, name, role) ->
+            if (role in Permissions.approverRoles(Perm.HIGH_DISCOUNT, cfg.rules.ownerOnlyVoid)) id to name
+            else { review += "$name cannot approve discounts."; null }
+        }
         if (one("SELECT id FROM bills WHERE outlet_id = ? AND series = ? AND fy = ? AND bill_no = ?", out, b.series, b.fy, b.billNo) { it.uuid("id") } != null)
             rule("Bill number ${b.label} is already saved for another bill.", "बिल नंबर ${b.label} पहले से किसी और बिल का है।")
 
@@ -155,6 +166,7 @@ class OfflineBills(private val db: Db, private val screens: Screens, private val
                 l.addons.joinToString(", ") { "+ ${it.name}" })
         }, discount)
         if (calc.tax.grandTotal != b.total) review += "Total printed ${Money.format(b.total)}; the current settings give ${Money.format(calc.tax.grandTotal)}."
+        review += priceDifferences(out, dev.businessId, b)
         if (b.discount > 0 && BillMath.discountBps(calc.tax) > cfg.cashierMaxDiscountBps && approver == null && staff.role !in setOf(Role.OWNER, Role.ADMIN))
             review += "Discount above the cashier's limit without a manager."
 
@@ -200,6 +212,32 @@ class OfflineBills(private val db: Db, private val screens: Screens, private val
         events.billPaid(this, out, billId)
         events.changed(this, out, "floor", "bills", "day")
         return OfflineResult(b.id, "SAVED", billId, review = review.joinToString(" "))
+    }
+
+    /**
+     * Lines the counter priced itself, compared with today's menu for this outlet and order type. The bill is still saved
+     * (the customer already paid what was printed), but a difference is shown for review: prices may have changed while
+     * the counter was offline, or the price was changed on the device.
+     */
+    private fun Tx.priceDifferences(out: UUID, business: UUID, b: OfflineBillUp): List<String> {
+        // lines of a running order: the price the cloud fixed when the KOT was sent
+        val sent = b.lines.mapNotNull { it.orderItemId }.toSet()
+        val fixed = if (sent.isEmpty()) emptyMap() else query("SELECT id, unit_price FROM order_items WHERE id = ANY(?) AND outlet_id = ?", uuids(sent), out) {
+            it.uuid("id")!! to it.getLong("unit_price") }.toMap()
+        val sentDiffs = b.lines.filter { it.orderItemId != null && !it.isNc }.mapNotNull { l ->
+            val was = fixed[l.orderItemId] ?: return@mapNotNull null
+            if (was != l.unitPrice) "${l.name.take(40)} printed at ${Money.format(l.unitPrice)}; its KOT price was ${Money.format(was)}." else null
+        }
+        val own = b.lines.filter { it.itemId != null && it.orderItemId == null && !it.isNc }
+        val items = if (own.isEmpty()) emptyMap() else sellItems(out, business, own.mapNotNull { it.itemId }.toSet())
+        val diffs = sentDiffs + own.mapNotNull { l ->
+            val item = items[l.itemId] ?: return@mapNotNull "${l.name.take(40)} is no longer on the menu."
+            val menu = runCatching {
+                price(out, business, b.type, listOf(item to Choice(l.variantId, l.addons.mapNotNull { a -> runCatching { UUID.fromString(a.id) }.getOrNull() }))).single().unitPrice
+            }.getOrNull() ?: return@mapNotNull "${l.name.take(40)}: its size or add-ons have changed on the menu."
+            if (menu != l.unitPrice) "${l.name.take(40)} printed at ${Money.format(l.unitPrice)}; the menu price is ${Money.format(menu)}." else null
+        }
+        return if (diffs.size <= 5) diffs else diffs.take(5) + "${diffs.size - 5} more lines differ from the menu."
     }
 
     /** Checks that cannot be fixed by saving the bill as it is: the bill is kept on the device and shown as failed. */

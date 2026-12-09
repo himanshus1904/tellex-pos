@@ -107,7 +107,7 @@ func setup(t *testing.T, c *fakeCloud, s *fakeSpool) *Helper {
 
 func TestPrintsCopiesAndOpensTheDrawer(t *testing.T) {
 	c := &fakeCloud{jobs: []Job{job("j1", "EPSON TM-T82", []byte("KOT"), 2, false), job("j2", "EPSON TM-T82", []byte("BILL"), 1, true)}}
-	s := &fakeSpool{}
+	s := &fakeSpool{printers: []string{"EPSON TM-T82", "Microsoft Print to PDF"}}
 	h := setup(t, c, s)
 	n, err := h.Drain(context.Background())
 	if err != nil || n != 2 {
@@ -134,22 +134,28 @@ func TestFailuresAreReportedWithTheReason(t *testing.T) {
 		job("j2", "", []byte("KOT"), 1, false),
 		{ID: "j3", Kind: "BILL", Connection: "WINDOWS", Address: "EPSON", EscPos: ""},
 		{ID: "j4", Kind: "BILL", Connection: "NETWORK", Address: "192.168.1.9", EscPos: base64.StdEncoding.EncodeToString([]byte("x"))},
+		job("j5", `\\attacker.example\p`, []byte("KOT"), 1, false),
+		job("j6", "Gone", []byte("KOT"), 1, false),
 	}}
-	s := &fakeSpool{fail: map[string]error{"Missing": errors.New(`printer "Missing" is not installed on this computer`)}}
+	s := &fakeSpool{printers: []string{"EPSON", "Gone"}, fail: map[string]error{"Gone": errors.New(`printer "Gone" is not installed on this computer`)}}
 	h := setup(t, c, s)
 	if _, err := h.Drain(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	for id, want := range map[string]string{"j1": "not installed", "j2": "no Windows printer name", "j3": "arrived empty", "j4": "only Windows printers"} {
+	for id, want := range map[string]string{"j1": "no printer named", "j2": "no Windows printer name", "j3": "arrived empty", "j4": "only Windows printers",
+		"j5": "no printer named", "j6": "not installed"} {
 		if c.done[id]["ok"] != false || !strings.Contains(c.done[id]["error"].(string), want) {
 			t.Errorf("%s: %v", id, c.done[id])
 		}
+	}
+	if len(s.printed) != 0 {
+		t.Fatalf("nothing should reach the spooler: %v", s.printed)
 	}
 }
 
 func TestAHungPrinterTimesOut(t *testing.T) {
 	c := &fakeCloud{jobs: []Job{job("j1", "Slow", []byte("KOT"), 1, false)}}
-	h := setup(t, c, &fakeSpool{hang: true})
+	h := setup(t, c, &fakeSpool{printers: []string{"Slow"}, hang: true})
 	start := time.Now()
 	if _, err := h.Drain(context.Background()); err != nil {
 		t.Fatal(err)

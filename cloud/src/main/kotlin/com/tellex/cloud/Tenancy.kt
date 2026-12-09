@@ -327,6 +327,8 @@ class Tenancy(private val db: Db, private val cfg: CloudConfig) {
         update("DELETE FROM outlet_members om USING outlets o WHERE om.outlet_id = o.id AND o.business_id = ? AND om.account_id = ?", business, acc)
         update("DELETE FROM business_members WHERE business_id = ? AND account_id = ?", business, acc)
         auditAs(Actor(accountId = me.id, businessId = business, ip = ip), "MEMBER_REMOVE", Phone.mask(phone))
+        with(LiveHub) { cutOffAccount(acc) }
+        Unit
     }
 
     // ---------------------------------------------------------------- Tellex super admin

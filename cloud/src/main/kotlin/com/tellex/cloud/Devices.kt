@@ -156,7 +156,8 @@ class Devices(private val db: Db, private val cfg: CloudConfig, private val tena
             val row = one("""SELECT s.staff_id, s.last_active, s.idle_minutes, s.last_active < now() - make_interval(mins => s.idle_minutes) AS idle,
                                     s.last_active < now() - interval '30 seconds' AS stale, st.name, st.role, st.active, os.owner_only_void
                              FROM staff_sessions s JOIN staff st ON st.id = s.staff_id LEFT JOIN outlet_settings os ON os.outlet_id = s.outlet_id
-                             WHERE s.token_hash = ? AND s.device_id = ? AND NOT s.revoked""", hash("staff:$token"), dev.id) {
+                             WHERE s.token_hash = ? AND s.device_id = ? AND NOT s.revoked
+                               AND (st.all_outlets OR EXISTS (SELECT 1 FROM staff_outlets so WHERE so.staff_id = st.id AND so.outlet_id = s.outlet_id))""", hash("staff:$token"), dev.id) {
                 listOf(it.uuid("staff_id")!!, it.getBoolean("idle"), it.getBoolean("stale"), it.getString("name"), it.getString("role"), it.getBoolean("active"), it.getObject("owner_only_void") as Boolean? ?: true)
             } ?: throw ApiError(HttpStatusCode.Unauthorized, "STAFF_LOGIN", "Please sign in with your PIN.")
             if (row[1] as Boolean || !(row[5] as Boolean)) {
@@ -303,8 +304,10 @@ class Devices(private val db: Db, private val cfg: CloudConfig, private val tena
     fun Tx.authorize(c: StaffCtx, perm: Perm, approval: String?): Pair<UUID, String>? {
         if (c.has(perm)) return null
         val t = approval?.takeIf { it.length in 20..100 } ?: throw ApiError(HttpStatusCode.Forbidden, "APPROVAL_NEEDED", "Manager approval needed for: ${perm.label.en}", perm.name)
+        // only for the person who asked for it (a manager's PIN given for one cashier's request cannot be used by another)
         return one("""UPDATE approvals a SET used_at = now() FROM staff s WHERE a.token_hash = ? AND a.outlet_id = ? AND a.perm = ? AND a.used_at IS NULL
-                      AND a.expires_at > now() AND s.id = a.approver_id RETURNING a.approver_id, s.name""", hash("approval:$t"), c.dev.outletId, perm.name) {
+                      AND a.expires_at > now() AND s.id = a.approver_id AND a.requested_by IS NOT DISTINCT FROM ?
+                      RETURNING a.approver_id, s.name""", hash("approval:$t"), c.dev.outletId, perm.name, c.staffId) {
             it.uuid("approver_id")!! to it.getString("name")
         } ?: throw ApiError(HttpStatusCode.Forbidden, "APPROVAL_NEEDED", "The approval has expired or was already used. Ask again.", perm.name)
     }
@@ -328,6 +331,7 @@ class Devices(private val db: Db, private val cfg: CloudConfig, private val tena
             update("UPDATE staff_sessions SET revoked = true WHERE device_id = ? AND NOT revoked", device)
             update("UPDATE outlets SET main_device = NULL WHERE id = ? AND main_device = ?", outlet, device)
             auditAs(Actor(accountId = me.id, outletId = outlet, deviceId = device, ip = ip), "DEVICE_REVOKE", "")
+            with(LiveHub) { cutOffDevice(device) }
         }
         onRevoke(device)
     }
@@ -342,8 +346,17 @@ class Devices(private val db: Db, private val cfg: CloudConfig, private val tena
 
     // ---------------------------------------------------------------- website: staff (PIN users)
 
+    /** The outlets a manager limited to some outlets looks after; null when they (or the owner) cover the whole business. */
+    private fun Tx.managedOutlets(me: Me, business: UUID, role: String): Set<UUID>? {
+        if (role == "OWNER" || role == Roles.SUPPORT) return null
+        val all = one("SELECT all_outlets FROM business_members WHERE business_id = ? AND account_id = ?", business, me.id) { it.getBoolean(1) } == true
+        return if (all) null else query("SELECT outlet_id FROM outlet_members WHERE account_id = ? AND outlet_id IN (SELECT id FROM outlets WHERE business_id = ?)",
+            me.id, business) { it.uuid("outlet_id")!! }.toSet()
+    }
+
     suspend fun staffForWeb(me: Me, business: UUID): List<StaffDto> = db.tx(me.webScope) {
-        with(tenancy) { requireBusiness(me, business) }
+        val role = with(tenancy) { requireBusiness(me, business) }
+        val mine = managedOutlets(me, business, role)
         query("""SELECT id, name, phone, role, active, all_outlets, pin_hash <> '' AS has_pin, locked_until > now() AS locked, account_id IS NOT NULL AS linked
                  FROM staff WHERE business_id = ? ORDER BY active DESC, CASE role WHEN 'OWNER' THEN 0 WHEN 'ADMIN' THEN 1 WHEN 'CASHIER' THEN 2 ELSE 3 END, name""", business) {
             listOf(it.uuid("id")!!, it.getString("name"), it.getString("phone"), it.getString("role"), it.getBoolean("active"), it.getBoolean("all_outlets"),
@@ -351,7 +364,7 @@ class Devices(private val db: Db, private val cfg: CloudConfig, private val tena
         }.map { r ->
             val outlets = if (r[5] as Boolean) emptyList() else query("SELECT outlet_id FROM staff_outlets WHERE staff_id = ?", r[0]) { it.uuid("outlet_id").toString() }
             StaffDto(r[0].toString(), r[1] as String, r[2] as String, r[3] as String, r[4] as Boolean, r[5] as Boolean, outlets, r[6] as Boolean, r[7] as Boolean, r[8] as Boolean)
-        }
+        }.filter { st -> mine == null || st.allOutlets || st.outlets.any { UUID.fromString(it) in mine } }
     }
 
     suspend fun saveStaff(me: Me, business: UUID, r: StaffReq, ip: String): String {
@@ -364,11 +377,26 @@ class Devices(private val db: Db, private val cfg: CloudConfig, private val tena
         val outlets = r.outlets.map { runCatching { UUID.fromString(it) }.getOrNull() ?: throw bad("Unknown outlet.") }
         if (!r.allOutlets && outlets.isEmpty()) throw bad("Choose at least one outlet.")
         val hashed = r.pin?.let { PinHasher.hash(it) }
+        // where the person works now, read past row-level security: a manager of some outlets cannot see the others' rows
+        val current = r.id?.let { runCatching { UUID.fromString(it) }.getOrNull() }?.let { sid ->
+            db.tx(Scope.SYSTEM) {
+                one("SELECT all_outlets FROM staff WHERE id = ? AND business_id = ?", sid, business) { it.getBoolean(1) }
+                    ?.let { all -> all to query("SELECT outlet_id FROM staff_outlets WHERE staff_id = ?", sid) { it.uuid("outlet_id")!! }.toSet() }
+            }
+        }
         return db.tx(me.webScope) {
             val myRole = with(tenancy) { requireBusiness(me, business, "OWNER", "MANAGER") }
             // managers look after cashiers and waiters; owners and managers on devices are the owner's call
             if (myRole != "OWNER" && role != Role.CASHIER && role != Role.WAITER) throw denied("Only the owner can add or change owners and managers.")
             outlets.forEach { o -> if (one("SELECT 1 FROM outlets WHERE id = ? AND business_id = ?", o, business) { true } != true) throw bad("Unknown outlet.") }
+            // a manager of some outlets looks after the staff of those outlets only
+            val mine = managedOutlets(me, business, myRole)
+            if (mine != null) {
+                if (r.allOutlets || !mine.containsAll(outlets)) throw denied("You can give access only to your own outlets.")
+                current?.let { (all, theirs) ->
+                    if (all || !mine.containsAll(theirs)) throw denied("This person also works at outlets you do not manage. Ask the owner.")
+                }
+            }
             val id = if (r.id == null) {
                 if (hashed == null) throw bad("Set a PIN.")
                 if (one("SELECT 1 FROM staff WHERE business_id = ? AND lower(name) = lower(?) AND active", business, name) { true } == true) throw bad("Someone with this name already exists.")

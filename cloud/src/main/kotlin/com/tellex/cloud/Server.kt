@@ -48,7 +48,10 @@ class CloudApp(val cfg: CloudConfig, aiProvider: com.tellex.cloud.ai.LlmProvider
     else com.tellex.cloud.ai.Ai.build(db, aiConfig ?: com.tellex.cloud.ai.AiConfig.fromEnv(dev = cfg.dev), pos, tenancy)
     val trustProxy = System.getenv("TELLEX_TRUST_PROXY") == "1"
     val otpLimiter = RateLimiter(20, 60_000)
+    /** Per device or signed-in person (see [limitKey]); a busy counter makes well under 200 calls a minute. */
     val apiLimiter = RateLimiter(600, 60_000)
+    /** Per client address, only against floods: many restaurants can share one address on mobile data. */
+    val ipLimiter = RateLimiter(12_000, 60_000)
 }
 
 internal fun ApplicationCall.uuidParam(name: String): UUID = runCatching { UUID.fromString(parameters[name]) }.getOrNull() ?: throw notFound()
@@ -84,7 +87,8 @@ fun Application.tellex(app: CloudApp) {
     }
     routing {
         suspend fun ApplicationCall.limited(block: suspend () -> Any) = handle {
-            if (!app.apiLimiter.allow(ip(app.trustProxy))) throw ApiError(HttpStatusCode.TooManyRequests, "TOO_MANY", "Too many requests. Please slow down.")
+            if (!app.ipLimiter.allow(ip(app.trustProxy)) || !app.apiLimiter.allow(limitKey(app.trustProxy)))
+                throw ApiError(HttpStatusCode.TooManyRequests, "TOO_MANY", "Too many requests. Please slow down.")
             block()
         }
 
@@ -120,7 +124,14 @@ fun Application.tellex(app: CloudApp) {
         post("/v1/hooks/{provider}/{outlet}") {
             call.handle {
                 val token = call.request.header("X-Tellex-Token") ?: call.request.queryParameters["token"].orEmpty()
-                app.online.webhook(call.parameters["provider"].orEmpty(), call.uuidParam("outlet"), token, call.body(1024 * 1024))
+                val provider = call.parameters["provider"].orEmpty(); val outlet = call.uuidParam("outlet"); val ip = call.ip(app.trustProxy)
+                // the token first, so a stranger cannot make us read bodies or use up a restaurant's allowance
+                if (!app.ipLimiter.allow(ip)) throw ApiError(HttpStatusCode.TooManyRequests, "TOO_MANY", "Too many requests.")
+                if (!app.online.hookTokenOk(provider, outlet, token)) {
+                    app.otpLimiter.allow("hookfail:$ip"); throw unauth("Bad webhook token.")
+                }
+                if (!app.db.allow("agghook:$outlet", 1200, 60)) throw ApiError(HttpStatusCode.TooManyRequests, "TOO_MANY", "Too many requests.")
+                app.online.webhook(provider, outlet, token, call.body(1024 * 1024))
                 Unit
             }
         }
@@ -128,8 +139,11 @@ fun Application.tellex(app: CloudApp) {
         route("/v1/hooks/msg/{outlet}/{kind}") {
             suspend fun ApplicationCall.msgHook() = handle {
                 val outlet = uuidParam("outlet")
-                if (!app.db.allow("msghook:$outlet", 600, 60)) throw ApiError(HttpStatusCode.TooManyRequests, "TOO_MANY", "Too many requests.")
                 val token = request.header("X-Tellex-Token") ?: request.queryParameters["t"].orEmpty()
+                // the token first: only the restaurant's own provider counts against its allowance
+                if (!app.ipLimiter.allow(ip(app.trustProxy))) throw ApiError(HttpStatusCode.TooManyRequests, "TOO_MANY", "Too many requests.")
+                if (!app.messages.inboundTokenOk(outlet, token)) throw unauth("Bad token.")
+                if (!app.db.allow("msghook:$outlet", 600, 60)) throw ApiError(HttpStatusCode.TooManyRequests, "TOO_MANY", "Too many requests.")
                 val fields = HashMap<String, String>()
                 request.queryParameters.entries().forEach { (k, v) -> if (k != "t") v.firstOrNull()?.let { fields[k] = it.take(500) } }
                 val ct = request.header("Content-Type").orEmpty()

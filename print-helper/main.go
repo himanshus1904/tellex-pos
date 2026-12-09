@@ -143,6 +143,10 @@ func main() {
 			showConsole()
 			exitOn(errors.New("no server address: run with -server https://<your Tellex API address>"))
 		}
+		if !secureServer(srv) {
+			showConsole()
+			exitOn(errors.New("the server address must start with https://"))
+		}
 		host, _ := os.Hostname()
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		r, rerr := NewClient(srv, "").Register(ctx, code, host)
@@ -151,7 +155,11 @@ func main() {
 			showConsole()
 			exitOn(fmt.Errorf("could not register: %w", rerr))
 		}
-		cfg = &Config{Server: firstNonEmpty(strings.TrimRight(r.Server, "/"), srv), DeviceID: r.DeviceID, Label: r.Label, Outlet: r.OutletName}
+		moved := strings.TrimRight(r.Server, "/")
+		if !secureServer(moved) {
+			moved = ""
+		}
+		cfg = &Config{Server: firstNonEmpty(moved, srv), DeviceID: r.DeviceID, Label: r.Label, Outlet: r.OutletName}
 		token = r.Token
 		exitOn(saveConfig(cfg, token))
 		if err := setStartup(true); err != nil {
@@ -226,4 +234,9 @@ func testSlip() []byte {
 	b = append(b, []byte("This printer works.\n"+time.Now().Format("02 Jan 2006 15:04")+"\n\n\n\n")...)
 	b = append(b, 0x1D, 0x56, 0x42, 0x00) // feed and cut
 	return b
+}
+
+// secureServer: the device token only ever travels over https (plain http only to this computer, for testing).
+func secureServer(s string) bool {
+	return strings.HasPrefix(s, "https://") || strings.HasPrefix(s, "http://localhost:") || strings.HasPrefix(s, "http://127.0.0.1:")
 }

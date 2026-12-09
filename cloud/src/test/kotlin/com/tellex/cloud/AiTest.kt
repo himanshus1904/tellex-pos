@@ -30,6 +30,9 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -272,6 +275,14 @@ class AiTest {
         assertEquals("error", ev.last().first); assertEquals("AI_TIMEOUT", ev.last().second.s("code"))
         assertEquals(1L, app.db.tx(Scope.SYSTEM) { long("SELECT COUNT(*) FROM ai_messages WHERE error = 'AI_TIMEOUT'") })
         assertEquals(0L, app.db.tx(Scope.SYSTEM) { long("SELECT COUNT(*) FROM ai_messages WHERE role = 'assistant'") })
+    }
+
+    @Test fun questionsSentTogetherNeverGoPastTheAllowance() = run(FakeProvider { FakeMove("ok") }) { app ->
+        val s = shop(); plan(s.outlet, "AI", cap = 3)
+        val codes = coroutineScope { (1..8).map { i -> async { ask(s.biz, "together $i").status } }.awaitAll() }
+        assertEquals(codes.toString(), 3, codes.count { it == HttpStatusCode.OK })
+        assertEquals(5, codes.count { it == HttpStatusCode.TooManyRequests })
+        assertEquals(3, app.db.tx(Scope.SYSTEM) { one("SELECT messages FROM ai_usage WHERE outlet_id = ?::uuid", s.outlet) { it.getInt(1) } })
     }
 
     @Test fun questionsPerMinuteAreLimitedAcrossServers() = run(FakeProvider { FakeMove("ok") }) { app ->

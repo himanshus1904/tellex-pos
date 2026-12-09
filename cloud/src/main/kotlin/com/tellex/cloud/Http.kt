@@ -104,21 +104,53 @@ suspend inline fun <reified T> ApplicationCall.receiveJson(limit: Long = 256 * 1
 
 inline fun <reified T> T.toJson(): String = json.encodeToString(kotlinx.serialization.serializer<T>(), this)
 
-/** Client address. Behind a proxy set TELLEX_TRUST_PROXY=1 to use the first X-Forwarded-For entry. */
-fun ApplicationCall.ip(trustProxy: Boolean): String =
-    (if (trustProxy) request.header("X-Forwarded-For")?.substringBefore(',')?.trim() else null) ?: request.local.remoteAddress
+/** How many proxies of ours stand in front of the API (TELLEX_PROXY_HOPS, default 1: Caddy). */
+private val proxyHops = System.getenv("TELLEX_PROXY_HOPS")?.toIntOrNull()?.coerceIn(1, 5) ?: 1
 
-/** Simple in-memory limiter (per server). OTP limits are also enforced in the database. */
+/**
+ * Client address. Behind a proxy set TELLEX_TRUST_PROXY=1. The address is read from the right of X-Forwarded-For
+ * (each proxy appends the address it saw), skipping our own [proxyHops] - 1 inner proxies: entries further left were
+ * written by the client and can be anything.
+ */
+fun ApplicationCall.ip(trustProxy: Boolean): String {
+    if (!trustProxy) return request.local.remoteAddress
+    val hops = request.headers.getAll("X-Forwarded-For").orEmpty().flatMap { it.split(',') }.map { it.trim() }.filter { it.isNotEmpty() }
+    return hops.getOrNull(hops.size - proxyHops)?.take(64) ?: request.local.remoteAddress
+}
+
+/**
+ * Who a request is counted against: the credential it carries (device token, account token or session cookie), hashed so
+ * no token sits in memory as a key; without one, the client address. Counting by credential matters in India: phones on
+ * mobile data share public addresses through the carrier, and a food court shares one Wi-Fi address, so a per-address
+ * limit would throttle unrelated restaurants. [ip] still gets its own, much higher, ceiling against floods.
+ */
+fun ApplicationCall.limitKey(trustProxy: Boolean): String {
+    val cred = request.header(HttpHeaders.Authorization)?.trim()?.takeIf { it.isNotEmpty() }
+        ?: request.cookies[Auth.COOKIE] ?: request.cookies[Devices.DEVICE_COOKIE]
+    if (cred.isNullOrEmpty()) return "ip:" + ip(trustProxy)
+    val d = java.security.MessageDigest.getInstance("SHA-256").digest(cred.toByteArray())
+    return "c:" + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(d.copyOf(18))
+}
+
+/** Sliding-window limiter in memory (per server). OTP limits are also enforced in the database. Idle keys are swept. */
 class RateLimiter(private val max: Int, private val windowMs: Long) {
     private val hits = ConcurrentHashMap<String, ArrayDeque<Long>>()
+    private val calls = java.util.concurrent.atomic.AtomicLong()
     fun allow(key: String, now: Long = System.currentTimeMillis()): Boolean {
+        if (calls.incrementAndGet() % SWEEP_EVERY == 0L || hits.size > MAX_KEYS) sweep(now)
         val q = hits.computeIfAbsent(key) { ArrayDeque() }
         synchronized(q) {
-            while (q.isNotEmpty() && q.first() < now - windowMs) q.removeFirst()
+            while (q.isNotEmpty() && q.first() <= now - windowMs) q.removeFirst()
             if (q.size >= max) return false
             q.addLast(now); return true
         }
     }
+    /** Forgets keys with no hit inside the window (a sweep racing a hit can forget that one hit: lenient, never stricter). */
+    internal fun sweep(now: Long = System.currentTimeMillis()) {
+        hits.entries.removeIf { (_, q) -> synchronized(q) { q.isEmpty() || q.last() <= now - windowMs } }
+    }
+    internal fun size() = hits.size
+    private companion object { const val SWEEP_EVERY = 5_000L; const val MAX_KEYS = 200_000 }
 }
 
 object Phone {

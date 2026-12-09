@@ -1,5 +1,7 @@
 package com.tellex.cloud
 
+import kotlinx.coroutines.sync.withPermit
+
 import com.tellex.cloud.pos.Settlements
 import com.tellex.cloud.pos.Who
 import com.tellex.cloud.pos.posAudit
@@ -45,6 +47,12 @@ class Recon(private val db: Db, private val settlements: Settlements) {
 
     private fun cleanName(n: String) = n.substringAfterLast('/').substringAfterLast('\\').filter { it.isLetterOrDigit() || it in " ._-()" }.trim().take(120).ifBlank { "payout file" }
 
+    /** Reading a big workbook takes memory: at most two at a time on this server, off the request threads. */
+    private val reading = kotlinx.coroutines.sync.Semaphore(2)
+    private suspend fun read(bytes: ByteArray) = reading.withPermit {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { PayoutParser.parse(Sheets.read(bytes)) }
+    }
+
     suspend fun upload(who: Who.OnWeb, platformIn: String, name: String, bytes: ByteArray): PayoutFileDto {
         val platform = platformIn.trim().uppercase()
         val outlet = who.outletId
@@ -52,7 +60,7 @@ class Recon(private val db: Db, private val settlements: Settlements) {
         if (bytes.isEmpty()) throw bad("The file is empty.")
         if (bytes.size > MAX_BYTES) throw bad("The file is larger than 20 MB. Upload one payout period at a time.")
         db.tx(who.scope) { access(who, change = true) }             // refuse before the (slow) read
-        val parsed = PayoutParser.parse(Sheets.read(bytes))          // a file we cannot read is refused with the reason, nothing is saved
+        val parsed = read(bytes)          // a file we cannot read is refused with the reason, nothing is saved
         val sha = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
         return db.tx(who.scope) {
             access(who, change = true)
@@ -74,7 +82,7 @@ class Recon(private val db: Db, private val settlements: Settlements) {
             access(who, change = true)
             one("SELECT platform, content FROM payout_files WHERE id = ? AND outlet_id = ?", fileId, outlet) { it.getString(1) to it.getBytes(2) } ?: throw notFound("File not found.")
         }
-        val parsed = PayoutParser.parse(Sheets.read(bytes))
+        val parsed = read(bytes)
         return db.tx(who.scope) {
             access(who, change = true)
             process(outlet, fileId, platform, parsed)

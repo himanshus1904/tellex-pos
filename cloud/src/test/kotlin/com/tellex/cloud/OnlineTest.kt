@@ -162,6 +162,9 @@ class OnlineTest {
         val s = shop()
         assertEquals(HttpStatusCode.Unauthorized, hook(s, order("Z-1"), token = "x".repeat(32)).status)
         assertEquals(HttpStatusCode.Unauthorized, hook(s, order("Z-1"), provider = "urbanpiper").status)   // not this outlet's integrator
+        repeat(20) { hook(s, order("Z-1"), token = "y".repeat(32)) }
+        assertEquals("wrong tokens do not use up the outlet's allowance", 0L, sql(app, "SELECT count(*) FROM rate_hits WHERE key LIKE 'agghook:%'") { it.getLong(1) })
+        assertEquals(0L, sql(app, "SELECT count(*) FROM agg_events") { it.getLong(1) })
         assertEquals(HttpStatusCode.OK, hook(s, order("Z-1")).status)
         assertEquals(HttpStatusCode.OK, hook(s, order("Z-1")).status)                                       // the integrator's retry
         assertEquals(1L, sql(app, "SELECT count(*) FROM agg_orders") { it.getLong(1) })

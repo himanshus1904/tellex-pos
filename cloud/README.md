@@ -2,17 +2,18 @@
 
 The one cloud Tellex runs for every restaurant. It runs on Kotlin, Ktor (CIO) and PostgreSQL.
 
-It provides:
-- the owner portal;
-- device sync and restore;
+It is the system of record for every restaurant. It provides:
+- the restaurant website's API (businesses, outlets, menu, staff, devices, reports, settings);
+- the POS API for the counter and waiter apps and the web POS, with live updates over `/v1/live`;
+- print jobs for the Android counter and the Windows print helper;
+- offline bill upload from Android counters;
 - Zomato / Swiggy orders through the restaurant's own integrator account;
+- SMS / WhatsApp messages through the restaurant's own provider;
 - payout reconciliation (the `RECON` add-on);
 - the AI Assistant (the `AI` add-on);
 - bill links (`/b/<uuid>`).
 
-**Moving to v3 (cloud-first).** The cloud is becoming the system of record: businesses with outlets, phone-OTP website logins, registered devices (counter, waiter, kitchen, display, print helper) and staff PIN sessions are in place (`Tenancy.kt`, `Devices.kt`, migration V7). Until the POS core moves here (plan phase 2), bills are still made on the main device and uploaded.
-
-It compiles the app's pure-Kotlin rules as shared source: `core`, `integrations`, `recon` and `cloudproto` under `app/src/main/java/com/tellex/pos`. So the GST, settlement maths and sync protocol cannot disagree with the device.
+It compiles the app's pure-Kotlin rules as shared source: `core`, `integrations`, `recon` and `cloudproto` under `app/src/main/java/com/tellex/pos`. So the GST and settlement maths cannot disagree with the device.
 
 ## Run
 
@@ -44,6 +45,10 @@ Migrations in `src/main/resources/db/V*.sql` are applied on start, once each, un
 | `TELLEX_AI_TIMEOUT_SECONDS` | | Longest one answer may take (default 90, 15–300). |
 | `TELLEX_AI_BASE_URL` | | Model API address (https only; default Google's). |
 | `TELLEX_SUPPORT_WHATSAPP` | | Account Manager WhatsApp number offered in the chat when the assistant cannot help. |
+| `TELLEX_PROXY_HOPS` | | Proxies in front of the API that add to `X-Forwarded-For` (default 1, Caddy). The client IP is read that many entries from the right, so a client cannot forge it. |
+| `TELLEX_DB_POOL` | | Database connections per server (default 16, 4–200). Keep servers × pool below the database's connection limit. |
+| `TELLEX_OTP_HOURLY_MAX` | | Sign-in codes sent per hour across everyone (default 3000). A guard against SMS cost abuse; one number gets at most 12 a day. |
+| `TELLEX_OUTBOUND_ALLOW_PRIVATE` | | `1` lets restaurant-entered addresses (SMS, integrator) reach private networks. Leave unset in production: calls go only to the public internet over https. |
 | `PORT` | | Default 8080. |
 
 Without an alert template, alerts are only logged and audited.
@@ -57,7 +62,16 @@ cp deploy/.env.example deploy/.env      # fill in; never commit it
 docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
 ```
 
-`deploy/docker-compose.yml` runs the API, PostgreSQL 16, Caddy (automatic HTTPS for `API_DOMAIN`) and a nightly `pg_dump` into the `backups` volume. Copy that volume off the server; a dump on the same disk is not a backup. The API connects as `tellex_app`, a role without bypass rights, so row-level security always applies. With a managed PostgreSQL, delete the `db` service, create the same role there and set `TELLEX_DB_URL`.
+`deploy/docker-compose.yml` runs the API, PostgreSQL 16, Caddy (automatic HTTPS for `API_DOMAIN`) and the backup service. The API connects as `tellex_app`, a role without bypass rights, so row-level security always applies. With a managed PostgreSQL, delete the `db` service, create the same role there and set `TELLEX_DB_URL` (and use the provider's point-in-time backups as well).
+
+### Backups
+
+The backup service (`deploy/backup.Dockerfile`, `deploy/backup.sh`) runs `pg_dump` daily at `BACKUP_AT`, encrypts the dump with [age](https://age-encryption.org) to `BACKUP_AGE_RECIPIENT`, keeps `BACKUP_KEEP_DAYS` days on the server and copies each file to `BACKUP_REMOTE` with rclone (configured through `RCLONE_CONFIG_OFFSITE_*`). A dump on the same disk is not a backup: set the off-site remote.
+
+- Make the key once on a computer you trust: `age-keygen -o tellex-backup.key`. Put only the printed public key (`age1…`) in `.env`. Keep the key file offline (password manager and a printed copy); without it no backup can be read.
+- Use a bucket where files cannot be overwritten or deleted for the retention period (object lock), so a stolen server cannot erase the history.
+- Without an `age1…` recipient the service refuses to write unencrypted dumps and logs why.
+- Test a restore every month: `age -d -i tellex-backup.key FILE.sql.age | psql NEW_DB`.
 
 Point the `api.` DNS record at the server before the first start, so Caddy can get the certificate. Health check: `GET /healthz` answers `ok`.
 
@@ -88,7 +102,7 @@ The app module's `CloudSyncE2ETest` and `OnlineOrderE2ETest` run this server in-
 2. id suffix plus amount;
 3. same day and amount, marked as a suggestion.
 
-Fees are then checked against the outlet's own rate card, which is synced from the device. Nothing is hard-coded.
+Fees are then checked against the outlet's own rate card, which the restaurant sets in the website (Payouts → Rate card & cycle). Nothing is hard-coded.
 
 **Results.** Issues can be marked raised or resolved, with notes. "Check again" keeps those marks, and the CSV export cannot inject formulas into Excel.
 

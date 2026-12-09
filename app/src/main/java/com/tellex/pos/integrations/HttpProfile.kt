@@ -233,7 +233,7 @@ object HttpEngine {
         return try {
             classify(p, t.execute(req), secrets)
         } catch (e: java.io.IOException) {
-            SendOutcome.Retry("Network: ${redact(e.javaClass.simpleName + " " + (e.message ?: ""), secrets).take(120)}")
+            SendOutcome.Retry("Network: ${redact(e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName, secrets).take(120)}")
         }
     }
 
@@ -258,37 +258,4 @@ object HttpEngine {
     }
 }
 
-/** Default transport using the JDK. No redirects (they could leak the key to another host), HTTPS only, capped reply size. */
-class JdkHttpTransport(
-    private val connectTimeoutMs: Int = 10_000,
-    private val readTimeoutMs: Int = 15_000,
-    private val maxReply: Int = 64 * 1024,
-) : HttpTransport {
-    override suspend fun execute(req: HttpRequest): HttpResponse = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-        val url = java.net.URL(req.url)
-        if (url.protocol.lowercase() != "https") throw ProfileError("Only https:// addresses are allowed")
-        val c = url.openConnection() as java.net.HttpURLConnection
-        try {
-            c.instanceFollowRedirects = false
-            c.connectTimeout = connectTimeoutMs; c.readTimeout = readTimeoutMs
-            c.requestMethod = req.method.name
-            c.setRequestProperty("User-Agent", "TellexPOS")
-            c.setRequestProperty("Accept", "application/json, text/plain, */*")
-            req.headers.forEach { c.setRequestProperty(it.name, it.value) }
-            if (req.body != null) {
-                c.doOutput = true
-                req.contentType?.let { ct -> if (req.headers.none { it.name.equals("Content-Type", true) }) c.setRequestProperty("Content-Type", ct) }
-                c.setFixedLengthStreamingMode(req.body.size)
-                c.outputStream.use { it.write(req.body) }
-            }
-            val code = c.responseCode
-            val stream = if (code >= 400) c.errorStream else c.inputStream
-            val text = stream?.use { s ->
-                val buf = java.io.ByteArrayOutputStream(); val chunk = ByteArray(4096)
-                while (buf.size() < maxReply) { val n = s.read(chunk); if (n < 0) break; buf.write(chunk, 0, minOf(n, maxReply - buf.size())) }
-                buf.toString("UTF-8")
-            }.orEmpty()
-            HttpResponse(code, text)
-        } finally { c.disconnect() }
-    }
-}
+// The cloud's transport (SafeHttpTransport) adds the deadline, address checks and its own threads.

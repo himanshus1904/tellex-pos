@@ -22,9 +22,14 @@ class SheetData(val name: String, val rows: List<List<String>>)
 object Sheets {
     const val MAX_ROWS = 200_000
     const val MAX_COLS = 400
-    private const val MAX_ENTRY = 96L * 1024 * 1024
-    private const val MAX_TOTAL = 256L * 1024 * 1024
+    private const val MAX_ENTRY = 64L * 1024 * 1024
+    private const val MAX_TOTAL = 128L * 1024 * 1024
     private const val MAX_SHEETS = 64
+    /** Cells kept across the whole workbook (a month of payouts is well under a million) and characters per cell. */
+    private const val MAX_CELLS = 3_000_000
+    private const val MAX_CELL_CHARS = 1_000
+    private const val MAX_SHARED_CHARS = 24_000_000L
+    private fun tooBig(): Nothing = throw bad("This file is too large to read. Upload one payout period at a time.")
 
     fun read(bytes: ByteArray): List<SheetData> = when {
         bytes.isEmpty() -> throw bad("The file is empty.")
@@ -106,7 +111,7 @@ object Sheets {
                     while (true) {
                         val k = z.read(buf); if (k < 0) break
                         size += k; total += k
-                        if (size > MAX_ENTRY || total > MAX_TOTAL) throw bad("This file is too large to read. Upload one payout period at a time.")
+                        if (size > MAX_ENTRY || total > MAX_TOTAL) tooBig()
                         out.write(buf, 0, k)
                     }
                     parts[n] = out.toByteArray()
@@ -119,10 +124,11 @@ object Sheets {
             val rels = parts["xl/_rels/workbook.xml.rels"]?.let { rels(it) } ?: emptyMap()
             val sheets = sheetList(wb)
             val out = ArrayList<SheetData>()
+            val cells = IntArray(1)
             sheets.forEachIndexed { i, (name, rid) ->
                 val path = rels[rid]?.let { resolve(it) } ?: "xl/worksheets/sheet${i + 1}.xml"
                 val data = parts[path] ?: return@forEachIndexed
-                out += SheetData(name, sheet(data, shared))
+                out += SheetData(name, sheet(data, shared, cells))
             }
             if (out.isEmpty()) throw bad("The workbook has no sheets with data.")
             return out
@@ -164,16 +170,19 @@ object Sheets {
         val out = ArrayList<String>()
         val r = factory().createXMLStreamReader(ByteArrayInputStream(b))
         try {
-            val sb = StringBuilder(); var inSi = false; var inT = false; var phonetic = 0
+            val sb = StringBuilder(); var inSi = false; var inT = false; var phonetic = 0; var chars = 0L
             while (r.hasNext()) when (r.next()) {
                 XMLStreamConstants.START_ELEMENT -> when (r.localName) {
                     "si" -> { inSi = true; sb.setLength(0) }
                     "rPh" -> phonetic++
                     "t" -> inT = inSi && phonetic == 0
                 }
-                XMLStreamConstants.CHARACTERS, XMLStreamConstants.CDATA -> if (inT) sb.append(r.text)
+                XMLStreamConstants.CHARACTERS, XMLStreamConstants.CDATA -> if (inT && sb.length < MAX_CELL_CHARS) sb.append(r.text)
                 XMLStreamConstants.END_ELEMENT -> when (r.localName) {
-                    "si" -> { out += sb.toString(); inSi = false; if (out.size > 2_000_000) throw bad("This file is too large to read.") }
+                    "si" -> {
+                        val t = sb.take(MAX_CELL_CHARS).toString(); out += t; inSi = false; chars += t.length
+                        if (out.size > 1_000_000 || chars > MAX_SHARED_CHARS) tooBig()
+                    }
                     "rPh" -> phonetic--
                     "t" -> inT = false
                 }
@@ -189,7 +198,7 @@ object Sheets {
         return if (any) n - 1 else -1
     }
 
-    private fun sheet(b: ByteArray, shared: List<String>): List<List<String>> {
+    private fun sheet(b: ByteArray, shared: List<String>, cells: IntArray): List<List<String>> {
         val rows = ArrayList<List<String>>()
         val r = factory().createXMLStreamReader(ByteArrayInputStream(b))
         try {
@@ -208,7 +217,7 @@ object Sheets {
                     "is" -> inIs = true
                     "t" -> inIsT = inIs
                 }
-                XMLStreamConstants.CHARACTERS, XMLStreamConstants.CDATA -> if (inV || inIsT) v.append(r.text)
+                XMLStreamConstants.CHARACTERS, XMLStreamConstants.CDATA -> if ((inV || inIsT) && v.length < MAX_CELL_CHARS) v.append(r.text)
                 XMLStreamConstants.END_ELEMENT -> when (r.localName) {
                     "v" -> inV = false
                     "t" -> inIsT = false
@@ -232,7 +241,11 @@ object Sheets {
                         val cur = row
                         if (cur != null) {
                             val last = cur.indexOfLast { !it.isNullOrEmpty() }
-                            if (last >= 0) rows += List(last + 1) { cur[it].orEmpty() }
+                            if (last >= 0) {
+                                cells[0] += last + 1
+                                if (cells[0] > MAX_CELLS) tooBig()
+                                rows += List(last + 1) { cur[it].orEmpty().take(MAX_CELL_CHARS) }
+                            }
                             if (rows.size > MAX_ROWS) throw bad("The file has more than $MAX_ROWS rows. Upload one payout period at a time.")
                         }
                         row = null

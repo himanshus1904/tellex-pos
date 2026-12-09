@@ -135,6 +135,7 @@ class Ai(private val db: Db, val cfg: AiConfig, private val provider: LlmProvide
         val helpOnly = !Who.webHas(role, Perm.VIEW_REPORTS)
         val ctx = AiCtx(me.webScope, business, read.map { it.o }, me.name.ifBlank { "Owner" }, role.lowercase(), helpOnly,
             surface = "website", context = clean(r.context))
+        reserve(charge)
         return Prepared(ctx, charge, owner, conv, history, message, lang(r.lang))
     }
 
@@ -145,12 +146,12 @@ class Ai(private val db: Db, val cfg: AiConfig, private val provider: LlmProvide
         val row = db.tx(who.scope) { outletRows(listOf(who.outletId)) }.firstOrNull() ?: throw notFound()
         if (!row.ai) throw addonRequired()
         if (!db.allow("ai:staff:${who.staffId}", PER_MINUTE, 60)) throw tooMany()
-        checkAllowance(who.outletId)
         val owner = "staff:${who.staffId}"
         val (conv, history) = load(who.scope, owner, r.conversationId)
         val helpOnly = !who.has(Perm.VIEW_REPORTS)
         val ctx = AiCtx(who.scope, who.businessId, listOf(row.o), who.name.ifBlank { "Staff" }, who.c.role.name.lowercase(), helpOnly,
             surface = r.context["surface"]?.take(30) ?: "Tellex app", context = clean(r.context))
+        reserve(who.outletId)
         return Prepared(ctx, who.outletId, owner, conv, history, message, lang(r.lang))
     }
 
@@ -265,8 +266,9 @@ class Ai(private val db: Db, val cfg: AiConfig, private val provider: LlmProvide
     private suspend fun finish(p: Prepared, conv: UUID, r: AgentResult?, error: Pair<String, String>?, u: Usage): UUID? {
         val month = month(p.ctx.zone)
         db.tx(Scope.SYSTEM) {
-            update("""INSERT INTO ai_usage(outlet_id, month, messages, tokens_in, tokens_out) VALUES (?, ?, 1, ?, ?)
-                      ON CONFLICT (outlet_id, month) DO UPDATE SET messages = ai_usage.messages + 1, tokens_in = ai_usage.tokens_in + EXCLUDED.tokens_in,
+            // the message itself was counted by [reserve]; add what it cost
+            update("""INSERT INTO ai_usage(outlet_id, month, messages, tokens_in, tokens_out) VALUES (?, ?, 0, ?, ?)
+                      ON CONFLICT (outlet_id, month) DO UPDATE SET tokens_in = ai_usage.tokens_in + EXCLUDED.tokens_in,
                       tokens_out = ai_usage.tokens_out + EXCLUDED.tokens_out""", p.outlet, month, u.input, u.output)
         }
         return db.tx(p.ctx.scope) {
@@ -305,12 +307,15 @@ class Ai(private val db: Db, val cfg: AiConfig, private val provider: LlmProvide
 
     private fun available() { if (!cfg.enabled || provider == null) throw off() }
 
-    private suspend fun checkAllowance(outlet: UUID) {
-        val (zone, used, cap) = db.tx(Scope.SYSTEM) {
+    /** Takes one message of this month's allowance before answering, in one statement: questions sent together cannot overshoot it. */
+    private suspend fun reserve(outlet: UUID) {
+        val (zone, ok) = db.tx(Scope.SYSTEM) {
             val (zone, cap) = one("SELECT timezone, ai_monthly_cap FROM outlets WHERE id = ?", outlet) { TimeUtil.zoneOf(it.getString(1)) to it.getInt(2) } ?: throw notFound()
-            Triple(zone, one("SELECT messages FROM ai_usage WHERE outlet_id = ? AND month = ?", outlet, month(zone)) { it.getInt(1) } ?: 0, cap)
+            zone to (cap > 0 && one("""INSERT INTO ai_usage(outlet_id, month, messages, tokens_in, tokens_out) VALUES (?, ?, 1, 0, 0)
+                                       ON CONFLICT (outlet_id, month) DO UPDATE SET messages = ai_usage.messages + 1 WHERE ai_usage.messages < ?
+                                       RETURNING messages""", outlet, month(zone), cap) { true } == true)
         }
-        if (used >= cap) throw limitReached(zone)
+        if (!ok) throw limitReached(zone)
     }
 
     /** The first day of this month where the outlet is: allowances renew on the 1st, local time. */

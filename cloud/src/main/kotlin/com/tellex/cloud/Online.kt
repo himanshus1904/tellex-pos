@@ -1,5 +1,8 @@
 package com.tellex.cloud
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+
 import com.tellex.cloud.pos.Who
 import com.tellex.cloud.pos.authorize
 import com.tellex.cloud.pos.checkRequestId
@@ -32,7 +35,6 @@ import com.tellex.pos.integrations.HttpMethod
 import com.tellex.pos.integrations.HttpRequest
 import com.tellex.pos.integrations.HttpResponse
 import com.tellex.pos.integrations.HttpTransport
-import com.tellex.pos.integrations.JdkHttpTransport
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -67,16 +69,20 @@ class SecretBoxServer(cfg: CloudConfig) {
         SecretKeySpec(bytes, "AES")
     }
     private val rnd = java.security.SecureRandom()
-    fun seal(s: String): String {
+    /**
+     * [owner] names what the secret belongs to ("agg:<outlet>", "msg:<outlet>:SMS") and is bound into the encryption,
+     * so a sealed key copied to another outlet's row does not open there.
+     */
+    fun seal(s: String, owner: String): String {
         if (s.isEmpty()) return ""
         val iv = ByteArray(12).also { rnd.nextBytes(it) }
-        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(128, iv)) }
+        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(128, iv)); updateAAD(owner.toByteArray()) }
         return Base64.getEncoder().encodeToString(iv + c.doFinal(s.toByteArray()))
     }
-    fun open(s: String): String {
+    fun open(s: String, owner: String): String {
         if (s.isEmpty()) return ""
         val b = Base64.getDecoder().decode(s)
-        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, b, 0, 12)) }
+        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, b, 0, 12)); updateAAD(owner.toByteArray()) }
         return String(c.doFinal(b, 12, b.size - 12))
     }
 }
@@ -238,7 +244,7 @@ private suspend fun send(t: HttpTransport, m: HttpMethod, url: String, h: List<H
         r.code == 408 || r.code == 429 || r.code >= 500 -> "Integrator busy (HTTP ${r.code})" to true
         else -> "Integrator refused (HTTP ${r.code}): ${r.body.take(160)}" to false
     }
-} catch (e: java.io.IOException) { "Network: ${e.message?.take(100)}" to true }
+} catch (e: java.io.IOException) { "Network: ${(e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName).take(100)}" to true }
 
 /**
  * Inside a menu change's transaction: tell the platforms an item is on or off (the same switch as "out of stock" at the
@@ -267,7 +273,7 @@ class Online(
 ) {
     private val log = LoggerFactory.getLogger("online")
     private val box = SecretBoxServer(cfg)
-    var transport: HttpTransport = JdkHttpTransport()
+    var transport: HttpTransport = SafeHttpTransport()
     private val adapters = mapOf("URBANPIPER" to UrbanPiperAdapter(), "GENERIC" to GenericAdapter())
 
     companion object {
@@ -285,7 +291,7 @@ class Online(
     }
 
     private fun Tx.channel(outlet: UUID): Channel? = one("SELECT * FROM outlet_channels WHERE outlet_id = ?", outlet) {
-        Channel(outlet, it.getString("provider"), it.getString("api_base"), it.getString("username"), box.open(it.getString("secret_enc")), it.getString("store_ref"),
+        Channel(outlet, it.getString("provider"), it.getString("api_base"), it.getString("username"), box.open(it.getString("secret_enc"), "agg:$outlet"), it.getString("store_ref"),
             it.getBoolean("auto_accept"), it.getInt("auto_accept_secs"), it.getInt("escalate_secs"), it.getInt("prep_minutes"), it.getBoolean("enabled"))
     }
 
@@ -350,7 +356,7 @@ class Online(
                         auto_accept = EXCLUDED.auto_accept, auto_accept_secs = EXCLUDED.auto_accept_secs, escalate_secs = EXCLUDED.escalate_secs,
                         prep_minutes = EXCLUDED.prep_minutes, enabled = EXCLUDED.enabled, updated_at = now(),
                         status = CASE WHEN outlet_channels.api_base <> EXCLUDED.api_base OR ? THEN 'NOT_CHECKED' ELSE outlet_channels.status END""",
-                outlet, r.provider, base, r.username.trim().take(80), box.seal(r.secret?.trim().orEmpty().take(500)), r.storeRef.trim().take(80), Secrets.sha256("hook:" + token),
+                outlet, r.provider, base, r.username.trim().take(80), box.seal(r.secret?.trim().orEmpty().take(500), "agg:$outlet"), r.storeRef.trim().take(80), Secrets.sha256("hook:" + token),
                 r.autoAccept, r.autoAcceptSecs, r.escalateSecs, r.prepMinutes, r.enabled, !r.secret.isNullOrBlank(), newToken, !r.secret.isNullOrBlank())
             audit(who.accountId, outlet, "CHANNEL_SAVE", "${r.provider} store=${r.storeRef.take(40)} enabled=${r.enabled} autoAccept=${r.autoAccept}/${r.autoAcceptSecs}s secret=${!r.secret.isNullOrBlank()} newToken=$newToken", who.actor.ip)
             notify(outlet, "online")
@@ -361,6 +367,7 @@ class Online(
     /** "Test connection": one signed-in call to the integrator, now. The result is kept as the connection's status. */
     suspend fun check(who: Who): CheckRes {
         if (!who.has(Perm.MANAGE_MASTERS)) throw denied("Only an owner or manager can test the connection.")
+        if (!db.allow("aggcheck:${who.outletId}", 10, 60)) throw ApiError(io.ktor.http.HttpStatusCode.TooManyRequests, "TOO_MANY", "Too many checks. Please wait a minute.")
         val ch = db.tx(who.scope) { if (!addonOn(who.outletId)) throw addonRequired(); channel(who.outletId) } ?: throw bad("Save the connection first.")
         val adapter = adapters[ch.provider] ?: throw bad("Unknown integrator.")
         val err = adapter.check(transport, ch)
@@ -377,6 +384,15 @@ class Online(
      * Saves the order before answering (the integrator retries until we answer 2xx, and duplicates are ignored),
      * so an order acknowledged by us can never be lost. Kept fast: no calls out from here.
      */
+    /** The webhook's token, checked before its body is read (a stranger's call costs one indexed lookup). */
+    suspend fun hookTokenOk(provider: String, outlet: UUID, token: String): Boolean {
+        if (token.length < 20 || adapters[provider.uppercase()] == null) return false
+        val hash = db.tx(Scope.SYSTEM) {
+            one("SELECT hook_token_hash FROM outlet_channels WHERE outlet_id = ? AND enabled AND provider = ?", outlet, provider.uppercase()) { it.getString(1) }
+        } ?: return false
+        return Secrets.same(hash, Secrets.sha256("hook:$token"))
+    }
+
     suspend fun webhook(provider: String, outlet: UUID, token: String, body: String): Int {
         val adapter = adapters[provider.uppercase()] ?: throw notFound()
         val row = db.tx(Scope.SYSTEM) {
@@ -699,7 +715,8 @@ class Online(
                 listOf(it.getLong("id"), it.uuid("outlet_id")!!, it.getObject("order_id") as Long?, it.getString("action"), it.getString("payload"), it.getInt("attempts"))
             }.sortedBy { it[0] as Long }
         }
-        for (row in due) {
+        // restaurants side by side (one slow integrator must not hold up the others); in order within each restaurant
+        kotlinx.coroutines.coroutineScope { due.groupBy { it[1] as UUID }.values.map { mine -> async { for (row in mine) {
             val id = row[0] as Long; val outlet = row[1] as UUID; val orderId = row[2] as Long?; val action = row[3] as String
             val payload = json.parseToJsonElement(row[4] as String).jsonObject; val attempts = (row[5] as Int) + 1
             val (ch, integratorId) = db.tx(Scope(outletId = outlet)) { channel(outlet)?.takeIf { it.enabled && addonOn(outlet) } to (orderId?.let { o -> one("SELECT integrator_id FROM agg_orders WHERE id = ?", o) { it.getString(1) } } ?: "") }
@@ -723,7 +740,7 @@ class Online(
                 }
             }
             if (failedFinal) alerts(outlet, "CHANNEL_FAILED")
-        }
+        } } }.awaitAll() }
         return due.size
     }
 

@@ -130,14 +130,14 @@ class OfflineTest {
     /** What the counter does offline: price from its menu copy, sum with BillMath, number in its own series. */
     private fun offlineBill(p: CounterPack, no: Long, staffId: String, type: String, lines: List<OfflineLine>, payMode: String = "CASH",
                             orderId: UUID? = null, tableId: UUID? = null, workPeriodId: UUID? = p.day?.id, payAdjust: Long = 0,
-                            submitRequestId: String = ""): OfflineBillUp {
+                            submitRequestId: String = "", approverId: UUID? = null): OfflineBillUp {
         val c = BillMath.compute(p.rules, listOf(type), lines.mapIndexed { i, l ->
             BillItem("$i", l.itemId?.toString(), l.variantId?.toString(), l.name, l.nameHi, l.variantName, l.isVeg, l.unitPrice, l.taxBps, l.qty, l.isNc, true,
                 l.addons.joinToString(", ") { "+ ${it.name}" })
         }, null)
         val t = c.tax
         val now = System.currentTimeMillis()
-        return OfflineBillUp(UUID.randomUUID(), p.series, p.fy, no, OfflineSeries.label(p.series, p.fy, no), now - 60_000, now - 30_000, UUID.fromString(staffId),
+        return OfflineBillUp(UUID.randomUUID(), p.series, p.fy, no, OfflineSeries.label(p.series, p.fy, no), now - 60_000, now - 30_000, UUID.fromString(staffId), approverId = approverId,
             workPeriodId = workPeriodId, type = type, tableId = tableId, tableLabel = if (tableId != null) "T1" else "", orderId = orderId, lines = lines,
             itemsGross = t.itemsGross, discount = t.discount, charges = c.charges, taxable = t.taxable, cgst = t.cgst, sgst = t.sgst, igst = t.igst,
             roundOff = t.roundOff, total = t.grandTotal, ncValue = c.ncValue, billLines = c.lines, taxRows = BillMath.taxRows(t),
@@ -163,9 +163,30 @@ class OfflineTest {
         assertTrue(PinHasher.verify("2580", ravi.pinHash, ravi.pinSalt)); assertFalse(PinHasher.verify("1111", ravi.pinHash, ravi.pinSalt))
         // an unchanged copy is not sent again
         assertEquals("""{"same":true}""", client.get("/v1/device/pack?have=${p.version}") { dev(s.counter.token) }.bodyAsText())
+        // never the owner's PIN (it can do everything); a manager's is there for approvals while offline
+        val ownerStaff = client.get("/v1/businesses/${s.biz}/staff") { bearer(login(owner)) }.arr().map { it.jsonObject }.single { it.s("role") == "OWNER" }.s("id")
+        web("/v1/businesses/${s.biz}/staff", """{"id":"$ownerStaff","name":"Asha","role":"OWNER","pin":"258036"}""")
+        staff(s.biz, "Manju", "ADMIN", "3691")
+        val names = pack(s.counter).staff.map { it.name }
+        assertTrue("$names", "Manju" in names && "Asha" !in names)
         // PIN hashes go to counters only
         assertEquals(HttpStatusCode.Forbidden, client.get("/v1/device/pack") { dev(s.waiterPhone.token) }.status)
         assertEquals(HttpStatusCode.Forbidden, client.post("/v1/device/offline-bills") { dev(s.waiterPhone.token); jsonBody("""{"bills":[]}""") }.status)
+    }
+
+    @Test fun offlineBillsAreCheckedAgainstTheMenuAndTheApprover() = run { _ ->
+        val s = shop()
+        val p = pack(s.counter)
+        // the counter's copy was changed: Paneer at Rs 1 instead of Rs 210 for a parcel
+        val real = line(p, s.item, 1, "TAKEAWAY")
+        val cheap = OfflineLine(null, real.itemId, null, real.name, real.nameHi, "", real.isVeg, 100, real.taxBps, 1, kitchenId = real.kitchenId)
+        val waiterId = staff(s.biz, "Sonu", "WAITER", "4826")
+        val r = upload(s.counter, listOf(offlineBill(p, 1, s.cashierId, "TAKEAWAY", listOf(cheap), approverId = UUID.fromString(waiterId)))).results.single()
+        assertEquals("kept: the customer paid what was printed", "SAVED", r.status)
+        assertTrue(r.review, r.review.contains("the menu price is") && r.review.contains("cannot approve"))
+        // an honest bill has nothing to review
+        val ok = upload(s.counter, listOf(offlineBill(p, 2, s.cashierId, "TAKEAWAY", listOf(real)))).results.single()
+        assertEquals("SAVED", ok.status); assertEquals("", ok.review)
     }
 
     @Test fun anOfflineBillIsSavedOnceAndCountsInItsDay() = run { app ->

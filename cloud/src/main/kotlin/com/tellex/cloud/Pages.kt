@@ -3,7 +3,6 @@ package com.tellex.cloud
 import com.tellex.pos.core.Money
 import com.tellex.pos.integrations.HttpEngine
 import com.tellex.pos.integrations.HttpProfile
-import com.tellex.pos.integrations.JdkHttpTransport
 import com.tellex.pos.integrations.SendContext
 import com.tellex.pos.integrations.SendOutcome
 import kotlinx.coroutines.CoroutineScope
@@ -102,7 +101,7 @@ class Jobs(private val db: Db, private val cfg: CloudConfig) {
     private val alertText = System.getenv("TELLEX_ALERT_TEXT").orEmpty().takeIf { "{outlet}" in it }
     private val alertTemplate = System.getenv("TELLEX_ALERT_TEMPLATE_ID").orEmpty()
     private val profile: HttpProfile? = cfg.otpProfileJson.takeIf { it.isNotBlank() }?.let { json.decodeFromString(HttpProfile.serializer(), it) }
-    private val transport = JdkHttpTransport()
+    private val transport = SafeHttpTransport()
 
     /**
      * Owner alert by SMS for [kind] (ORDER_WAITING, CHANNEL_FAILED), using the DLT template in TELLEX_ALERT_<KIND>_TEXT
@@ -125,11 +124,24 @@ class Jobs(private val db: Db, private val cfg: CloudConfig) {
         db.tx(Scope.SYSTEM) { audit(null, outlet, "ALERT_$kind", "${owners.size} owner(s)", "") }
     }
 
+    /** Hourly, on one server at a time: silent-outlet alerts and clearing old sign-in rows. */
     fun start(scope: CoroutineScope) = scope.launch {
         while (true) {
-            runCatching { silentOutlets() }.onFailure { log.error("silent-outlet check failed", it) }
+            if (runCatching { db.lease("hourly-jobs", 50 * 60) }.getOrDefault(false)) {
+                runCatching { silentOutlets() }.onFailure { log.error("silent-outlet check failed", it) }
+                runCatching { cleanUp() }.onFailure { log.error("clean-up failed", it) }
+            }
             delay(60 * 60_000L)
         }
+    }
+
+    /** Sign-in codes, sessions, approvals and device codes long past use. Audit rows and business data are kept. */
+    suspend fun cleanUp() = db.tx(Scope.SYSTEM) {
+        update("DELETE FROM otp_requests WHERE created_at < now() - interval '30 days'")
+        update("DELETE FROM sessions WHERE expires_at < now() - interval '30 days'")
+        update("DELETE FROM staff_sessions WHERE (revoked OR last_active < now() - interval '2 days') AND last_active < now() - interval '30 days'")
+        update("DELETE FROM approvals WHERE expires_at < now() - interval '30 days'")
+        update("DELETE FROM device_codes WHERE expires_at < now() - interval '30 days'")
     }
 
     /**

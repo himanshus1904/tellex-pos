@@ -1,5 +1,8 @@
 package com.tellex.cloud
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+
 import com.tellex.cloud.pos.PosEvents
 import com.tellex.cloud.pos.Who
 import com.tellex.cloud.pos.requireRead
@@ -11,7 +14,6 @@ import com.tellex.pos.integrations.Decision
 import com.tellex.pos.integrations.HttpEngine
 import com.tellex.pos.integrations.HttpProfile
 import com.tellex.pos.integrations.HttpTransport
-import com.tellex.pos.integrations.JdkHttpTransport
 import com.tellex.pos.integrations.MessageText
 import com.tellex.pos.integrations.MsgChannel
 import com.tellex.pos.integrations.MsgEvent
@@ -72,7 +74,7 @@ import java.util.UUID
 
 class Messages(private val db: Db, private val cfg: CloudConfig, private val alert: suspend (UUID, String) -> Unit = { _, _ -> }) {
     private val log = LoggerFactory.getLogger("messages")
-    internal var transport: HttpTransport = JdkHttpTransport()
+    internal var transport: HttpTransport = SafeHttpTransport()
     private val box = SecretBoxServer(cfg)
     private val varsSer = MapSerializer(String.serializer(), String.serializer())
 
@@ -144,7 +146,7 @@ class Messages(private val db: Db, private val cfg: CloudConfig, private val ale
             val old = one("SELECT profile, secret_enc, user_name, sender_id, entity_id FROM msg_connections WHERE outlet_id = ? AND channel = ? FOR UPDATE", who.outletId, channel.name) {
                 listOf(it.getString(1), it.getString(2), it.getString(3), it.getString(4), it.getString(5))
             }
-            val secret = if (newKey.isNotEmpty()) box.seal(newKey) else old?.get(1).orEmpty()
+            val secret = if (newKey.isNotEmpty()) box.seal(newKey, "msg:${who.outletId}:${channel.name}") else old?.get(1).orEmpty()
             val keyUsed = Placeholders.KEY in (Placeholders.find(p.url) + Placeholders.find(p.body) + p.headers.flatMap { Placeholders.find(it.value) })
             if (r.enabled && keyUsed && secret.isEmpty()) throw bad("Enter the API key before switching this on.")
             val changed = old == null || old[0] != pj || newKey.isNotEmpty() || old[2] != user || old[3] != sender || old[4] != entity
@@ -170,12 +172,13 @@ class Messages(private val db: Db, private val cfg: CloudConfig, private val ale
      */
     suspend fun check(who: Who.OnWeb, r: MsgCheckReq): MsgCheckRes {
         who.requireManage()
+        if (!db.allow("msgcheck:${who.outletId}", 10, 60)) throw ApiError(io.ktor.http.HttpStatusCode.TooManyRequests, "TOO_MANY", "Too many checks. Please wait a minute.")
         val channel = channelOf(r.channel)
         val event = eventOf(r.event)
         data class C(val profile: HttpProfile, val key: String, val user: String, val sender: String, val entity: String)
         val (c, t, name) = db.tx(who.scope) {
             val c = one("SELECT * FROM msg_connections WHERE outlet_id = ? AND channel = ?", who.outletId, channel.name) {
-                C(profileOf(it.getString("profile")), box.open(it.getString("secret_enc")), it.getString("user_name"), it.getString("sender_id"), it.getString("entity_id"))
+                C(profileOf(it.getString("profile")), box.open(it.getString("secret_enc"), "msg:${who.outletId}:${channel.name}"), it.getString("user_name"), it.getString("sender_id"), it.getString("entity_id"))
             } ?: throw bad("Save the connection first.")
             val t = one("SELECT template_id, text, params, language FROM msg_templates WHERE outlet_id = ? AND event = ? AND channel = ?", who.outletId, event.name, channel.name) {
                 listOf(it.getString(1), it.getString(2), it.getString(3), it.getString(4))
@@ -394,7 +397,8 @@ class Messages(private val db: Db, private val cfg: CloudConfig, private val ale
             }
             if (batch.isEmpty()) return total
             total += batch.size
-            for (m in batch) {
+            // restaurants side by side (one slow provider must not hold up the others); in order within each restaurant
+            kotlinx.coroutines.coroutineScope { batch.groupBy { it.outlet }.values.map { mine -> async { for (m in mine) {
                 runCatching { process(m) }.onFailure { e ->
                     log.error("message ${m.id}", e)
                     val attempts = m.attempts + 1
@@ -403,7 +407,7 @@ class Messages(private val db: Db, private val cfg: CloudConfig, private val ale
                                   WHERE id = ? AND status = 'SENDING'""", attempts, (OutboxPolicy.backoff(attempts) / 1000).toInt(), "Internal error: ${e.javaClass.simpleName}", m.id)
                     }
                 }
-            }
+            } } }.awaitAll() }
         }
         return total
     }
@@ -431,7 +435,7 @@ class Messages(private val db: Db, private val cfg: CloudConfig, private val ale
             val i = cfg.conns[c]; val t = cfg.templates[c]
             ChannelState(
                 channel = c,
-                ready = i != null && i.enabled && (i.secretEnc.isEmpty() || runCatching { box.open(i.secretEnc) }.isSuccess),
+                ready = i != null && i.enabled && (i.secretEnc.isEmpty() || runCatching { box.open(i.secretEnc, "msg:${m.outlet}:${c.name}") }.isSuccess),
                 healthy = i != null && (i.status != "FAILED" || now - i.checkedAt >= OutboxPolicy.PROBE_EVERY_MS),
                 hasTemplate = t != null && (t[1].isNotBlank() || t[0].isNotBlank()),
                 requiresOptIn = i?.optIn == true,
@@ -455,7 +459,7 @@ class Messages(private val db: Db, private val cfg: CloudConfig, private val ale
     private suspend fun send(m: Row, channel: MsgChannel, i: Conn, t: List<String>, tried: Set<MsgChannel>) {
         val vars = runCatching { json.decodeFromString(varsSer, m.vars) }.getOrDefault(emptyMap())
         val outcome = HttpEngine.send(transport, i.profile, SendContext(
-            apiKey = box.open(i.secretEnc), userName = i.user, senderId = i.sender, entityId = i.entity, templateId = t[0], language = t[3], to = m.to,
+            apiKey = box.open(i.secretEnc, "msg:${m.outlet}:${channel.name}"), userName = i.user, senderId = i.sender, entityId = i.entity, templateId = t[0], language = t[3], to = m.to,
             message = MessageText.render(t[1], vars, channel), params = MessageText.params(MessageText.parseParams(t[2]), vars),
         ))
         val attempts = m.attempts + 1
@@ -501,10 +505,15 @@ class Messages(private val db: Db, private val cfg: CloudConfig, private val ale
      * both are searched: every JSON object (and the flat fields) that has a message id and a status is a delivery
      * report; one that has a sender number and a text is a reply. Returns how many were applied.
      */
+    /** The provider webhook's token, checked before its body is read. */
+    suspend fun inboundTokenOk(outlet: UUID, token: String): Boolean {
+        if (token.length < 20) return false
+        val hash = db.tx(Scope.SYSTEM) { one("SELECT token_hash FROM msg_inbound WHERE outlet_id = ?", outlet) { it.getString(1) } } ?: return false
+        return Secrets.same(hash, Secrets.sha256("msg:$token"))
+    }
+
     suspend fun inbound(outlet: UUID, kind: String, token: String, fields: Map<String, String>, body: String): Int {
-        if (token.length < 20) throw unauth("Bad token.")
-        val hash = db.tx(Scope.SYSTEM) { one("SELECT token_hash FROM msg_inbound WHERE outlet_id = ?", outlet) { it.getString(1) } }
-        if (hash == null || !Secrets.same(hash, Secrets.sha256("msg:$token"))) throw unauth("Bad token.")
+        if (!inboundTokenOk(outlet, token)) throw unauth("Bad token.")
         val objects = ArrayList<Map<String, JsonElement>>()
         if (fields.isNotEmpty()) objects += fields.mapKeys { it.key.lowercase() }.mapValues { JsonPrimitive(it.value) }
         runCatching { json.parseToJsonElement(body) }.getOrNull()?.let { collect(it, objects) }

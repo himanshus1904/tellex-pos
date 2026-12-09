@@ -292,6 +292,15 @@ func (h *Helper) print(j Job) error {
 	if strings.TrimSpace(j.Address) == "" {
 		return errors.New("no Windows printer name is set for it in the website")
 	}
+	// Only a printer installed on this computer. A name typed in the website could otherwise point Windows at a print
+	// server elsewhere (\\host\name), which signs in there as the person using this computer.
+	installed, err := h.Spool.Printers()
+	if err != nil {
+		return fmt.Errorf("cannot list this computer's printers: %v", err)
+	}
+	if !slices.ContainsFunc(installed, func(n string) bool { return strings.EqualFold(n, j.Address) }) {
+		return fmt.Errorf("there is no printer named %q on this computer; pick one of its printers in the website", trim(j.Address, 80))
+	}
 	data, err := base64.StdEncoding.DecodeString(j.EscPos)
 	if err != nil || len(data) == 0 {
 		return errors.New("the job arrived empty")

@@ -8,6 +8,8 @@ A small Windows program that prints Tellex KOTs, bills and slips on the printers
 - It reports the computer's printers (`POST /v1/print/printers`), so the website can offer them by name in Kitchens & printers.
 - If the website gives a new server address, the helper saves it and uses it from then on.
 - If the device is removed in the website, the helper stops, forgets its sign-in and says so.
+- It prints only to printers installed on this computer; a job naming any other printer (for example a network share) is refused and shows as failed in the website.
+- It talks to the server only over https (http is accepted only for `localhost` during development), and ignores a "server moved" notice to an address that is not https.
 
 ## Use
 1. In the website, open Devices → Add → Print helper. Note the 8-character code.
