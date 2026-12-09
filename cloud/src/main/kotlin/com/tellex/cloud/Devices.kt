@@ -182,6 +182,12 @@ class Devices(private val db: Db, private val cfg: CloudConfig, private val tena
             staff?.let { StaffBrief(it.staffId.toString(), it.name, it.role.name) }, staff?.let { c -> Perm.entries.filter { c.has(it) }.map { it.name } }.orEmpty())
     }
 
+    /** A counter's count of offline bills not uploaded yet (shown in the website and when closing the day). */
+    suspend fun setPending(dev: Dev, pending: Int) {
+        if (dev.kind != DeviceKinds.COUNTER) return
+        db.tx(dev.scope) { update("UPDATE devices SET pending_offline = ? WHERE id = ? AND pending_offline <> ?", pending.coerceIn(0, 100_000), dev.id, pending.coerceIn(0, 100_000)) }
+    }
+
     // ---------------------------------------------------------------- staff PIN sign-in on a device
 
     /** Staff who may sign in on this device's outlet. */

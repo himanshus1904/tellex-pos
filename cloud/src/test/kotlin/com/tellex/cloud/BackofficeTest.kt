@@ -1,8 +1,8 @@
 package com.tellex.cloud
 
-import com.tellex.cloud.pos.CustomerIn
+import com.tellex.pos.cloudproto.CustomerIn
 import com.tellex.cloud.pos.Customers
-import com.tellex.cloud.pos.ExpenseIn
+import com.tellex.pos.cloudproto.ExpenseIn
 import com.tellex.cloud.pos.Expenses
 import com.tellex.cloud.pos.PosEvents
 import com.tellex.cloud.pos.Stock

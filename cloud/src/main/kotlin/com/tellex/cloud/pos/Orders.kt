@@ -2,6 +2,7 @@
 
 package com.tellex.cloud.pos
 
+import com.tellex.pos.cloudproto.*
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.UseSerializers
 

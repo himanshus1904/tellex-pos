@@ -8,8 +8,6 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.ContextCompat
-import com.tellex.pos.data.db.Printer
-import com.tellex.pos.data.db.PrinterType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -17,19 +15,23 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.UUID
 
+/** Where to send bytes: a network printer (address:port) or a paired Bluetooth printer (address = MAC). */
+data class PrinterTarget(val name: String, val connection: String, val address: String, val port: Int = 9100)
+
 class PrinterException(val userMessageEn: String, val userMessageHi: String, cause: Throwable? = null) : IOException(userMessageEn, cause)
 
 object Transports {
     private val SPP: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 
-    suspend fun send(ctx: Context, p: Printer, data: ByteArray) = withContext(Dispatchers.IO) {
-        when (p.type) {
-            PrinterType.NETWORK -> sendTcp(p, data)
-            PrinterType.BLUETOOTH -> sendBt(ctx, p, data)
+    suspend fun send(ctx: Context, p: PrinterTarget, data: ByteArray) = withContext(Dispatchers.IO) {
+        when (p.connection) {
+            "NETWORK" -> sendTcp(p, data)
+            "BLUETOOTH" -> sendBt(ctx, p, data)
+            else -> throw PrinterException("Printer '${p.name}' is printed by the Windows print helper, not this device.", "प्रिंटर '${p.name}' Windows प्रिंट हेल्पर से छपता है, इस डिवाइस से नहीं।")
         }
     }
 
-    private fun sendTcp(p: Printer, data: ByteArray) {
+    private fun sendTcp(p: PrinterTarget, data: ByteArray) {
         try {
             Socket().use { s ->
                 s.connect(InetSocketAddress(p.address, p.port), 5000)
@@ -53,7 +55,7 @@ object Transports {
     }
 
     @SuppressLint("MissingPermission")
-    private fun sendBt(ctx: Context, p: Printer, data: ByteArray) {
+    private fun sendBt(ctx: Context, p: PrinterTarget, data: ByteArray) {
         if (!hasBtPermission(ctx)) throw PrinterException("Allow Bluetooth permission for printing.", "प्रिंट के लिए ब्लूटूथ की अनुमति दें।")
         val adapter = ctx.getSystemService(BluetoothManager::class.java)?.adapter
             ?: throw PrinterException("This device has no Bluetooth.", "इस डिवाइस में ब्लूटूथ नहीं है।")

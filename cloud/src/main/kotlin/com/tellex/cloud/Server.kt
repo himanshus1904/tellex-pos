@@ -310,6 +310,7 @@ fun Application.tellex(app: CloudApp) {
                 val ip = call.ip(app.trustProxy)
                 val dev = app.devices.device(call, ip)
                 val staff = if (call.request.header(Devices.STAFF_HEADER) != null || call.request.cookies[Devices.STAFF_COOKIE] != null) runCatching { app.devices.staff(call, ip) }.getOrNull() else null
+                call.request.queryParameters["pending"]?.toIntOrNull()?.let { app.devices.setPending(dev, it) }
                 app.devices.hello(dev, staff).toJson()
             }
         }

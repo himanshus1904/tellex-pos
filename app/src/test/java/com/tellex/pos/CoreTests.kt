@@ -10,7 +10,7 @@ import com.tellex.pos.core.TaxLine
 import com.tellex.pos.core.TaxMode
 import com.tellex.pos.core.TimeUtil
 import com.tellex.pos.core.Validators
-import com.tellex.pos.domain.Journal
+import com.tellex.pos.core.JournalLines
 import com.tellex.pos.core.Permissions
 import com.tellex.pos.core.Perm
 import com.tellex.pos.core.Role
@@ -194,16 +194,16 @@ class TimeAndValidationTest {
 
 class DomainTest {
     @Test fun journalBalances() {
-        val rows = Journal(0, "BILL", 1, "t").dr("Cash", 71400).cr("Sales", 68000).cr("CGST", 1700).cr("SGST", 1700).build()
+        val rows = JournalLines("BILL", "1", "t").dr("Cash", 71400).cr("Sales", 68000).cr("CGST", 1700).cr("SGST", 1700).lines()
         assertEquals(rows.sumOf { it.debit }, rows.sumOf { it.credit })
-        val neg = Journal(0, "BILL", 1, "t").dr("Cash", 35000).cr("Sales", 33300).cr("CGST", 833).cr("SGST", 833).cr("Round Off", 34).build()
+        val neg = JournalLines("BILL", "1", "t").dr("Cash", 35000).cr("Sales", 33300).cr("CGST", 833).cr("SGST", 833).cr("Round Off", 34).lines()
         assertEquals(neg.sumOf { it.debit }, neg.sumOf { it.credit })
-        val roundDown = Journal(0, "BILL", 1, "t").dr("Cash", 12300).cr("Sales", 12345).cr("Round Off", -45).build()
+        val roundDown = JournalLines("BILL", "1", "t").dr("Cash", 12300).cr("Sales", 12345).cr("Round Off", -45).lines()
         assertEquals(roundDown.sumOf { it.debit }, roundDown.sumOf { it.credit })
     }
 
     @Test fun journalRejectsImbalance() {
-        try { Journal(0, "BILL", 1, "t").dr("Cash", 100).cr("Sales", 99).build(); fail("should throw") } catch (e: IllegalStateException) {}
+        try { JournalLines("BILL", "1", "t").dr("Cash", 100).cr("Sales", 99).lines(); fail("should throw") } catch (e: IllegalStateException) {}
     }
 
     @Test fun permissionMatrix() {

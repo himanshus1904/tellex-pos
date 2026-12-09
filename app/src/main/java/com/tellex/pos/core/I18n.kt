@@ -9,4 +9,4 @@ data class L(val en: String, val hi: String) {
 }
 
 /** A user-facing failure. Use cases throw this; UI shows [msg] in the current language. */
-class PosError(val msg: L) : Exception(msg.en)
+open class PosError(val msg: L) : Exception(msg.en)

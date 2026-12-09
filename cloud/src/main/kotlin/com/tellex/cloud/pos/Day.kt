@@ -2,6 +2,7 @@
 
 package com.tellex.cloud.pos
 
+import com.tellex.pos.cloudproto.*
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.UseSerializers
 
@@ -16,15 +17,7 @@ import com.tellex.pos.core.Money
 import com.tellex.pos.core.Perm
 import java.util.UUID
 
-@Serializable data class WorkPeriod(val id: UUID, val openedAt: Long, val openedBy: String, val openingCash: Long, val closedAt: Long?, val closedBy: String?,
-                      val expectedCash: Long?, val countedCash: Long?, val note: String)
 
-/** The day's totals: the X report while open, the Z report when closed. Same numbers the dashboard uses. */
-@Serializable data class DaySummary(
-    val wp: WorkPeriod, val billCount: Int, val grossSales: Long, val discount: Long, val tax: Long, val netTotal: Long,
-    val byMode: List<Pair<String, Long>>, val voidCount: Int, val voidAmount: Long, val unpaidCount: Int,
-    val cancelledItems: Int, val cancelledValue: Long, val ncValue: Long, val cashIn: Long, val expectedCash: Long, val runningOrders: Int,
-)
 
 class Day(private val db: Db, private val events: PosEvents = PosEvents.None) {
 
@@ -37,6 +30,13 @@ class Day(private val db: Db, private val events: PosEvents = PosEvents.None) {
         }
 
     suspend fun current(scope: Scope, outlet: UUID): WorkPeriod? = db.tx(scope) { period("w.outlet_id = ? AND w.closed_at IS NULL", outlet) }
+
+    /** Counters of the outlet still holding offline bills, e.g. "C1 Front counter: 3". */
+    suspend fun pendingDevices(scope: Scope, outlet: UUID): List<String> = db.tx(scope) {
+        query("SELECT label, name, pending_offline FROM devices WHERE outlet_id = ? AND revoked_at IS NULL AND pending_offline > 0 ORDER BY label", outlet) {
+            "${it.getString(1)} ${it.getString(2)}: ${it.getInt(3)}"
+        }
+    }
 
     suspend fun open(c: StaffCtx, openingCash: Long) {
         c.require(Perm.MANAGE_DAY)
@@ -68,6 +68,10 @@ class Day(private val db: Db, private val events: PosEvents = PosEvents.None) {
                               WHERE p.work_period_id = ? AND b.status = 'PAID' GROUP BY p.mode ORDER BY 2 DESC, 1""", id) { it.getString(1) to it.getLong(2) }
         val cancelled = one("""SELECT COALESCE(SUM(i.qty), 0), COALESCE(SUM(i.qty * i.unit_price), 0) FROM order_items i JOIN orders o ON o.id = i.order_id
                                WHERE o.work_period_id = ? AND i.status = 'CANCELLED'""", id) { it.getLong(1) to it.getLong(2) }!!
+        val late = one("""SELECT COUNT(*), COALESCE(SUM(b.total), 0) FROM bills b JOIN work_periods w ON w.id = b.work_period_id
+                          WHERE b.work_period_id = ? AND b.offline AND b.status <> 'VOID' AND w.closed_at IS NOT NULL AND b.uploaded_at > w.closed_at""", id) {
+            it.getLong(1) to it.getLong(2)
+        }!!
         val cashMove = long("""SELECT COALESCE(SUM(debit) - SUM(credit), 0) FROM ledger_entries
                                WHERE outlet_id = ? AND account = ? AND at >= to_timestamp(? / 1000.0) AND at <= COALESCE(to_timestamp(? / 1000.0), now())""",
             outlet, Accounts.CASH, wp.openedAt, wp.closedAt)
@@ -78,6 +82,8 @@ class Day(private val db: Db, private val events: PosEvents = PosEvents.None) {
             cancelledItems = cancelled.first.toInt(), cancelledValue = cancelled.second, ncValue = paid[5],
             cashIn = cashMove, expectedCash = wp.openingCash + cashMove,
             runningOrders = long("SELECT count(*) FROM orders WHERE outlet_id = ? AND status IN ('OPEN', 'BILLED')", outlet).toInt(),
+            offlineBills = long("SELECT count(*) FROM bills WHERE work_period_id = ? AND offline AND status <> 'VOID'", id).toInt(),
+            lateBills = late.first.toInt(), lateAmount = late.second,
         )
     }
 

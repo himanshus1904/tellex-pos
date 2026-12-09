@@ -1,5 +1,6 @@
 package com.tellex.cloud.pos
 
+import com.tellex.pos.cloudproto.*
 import com.tellex.cloud.Db
 import com.tellex.cloud.Dev
 import com.tellex.cloud.Tx
@@ -21,17 +22,7 @@ import java.util.UUID
 /** Where a job goes: the printer and the device that prints for it. */
 internal data class PrintTarget(val printerId: UUID, val name: String, val stationId: UUID?)
 
-/** A job handed to a print station. [escpos] is ready to send as-is; [doc] lets an Android station render it itself. */
-@Serializable
-data class StationJob(
-    val id: String, val kind: String, val title: String, val printerId: String, val printerName: String, val connection: String,
-    val address: String, val port: Int, val paperMm: Int, val copies: Int, val openDrawer: Boolean, val again: Boolean,
-    val escpos: String, val doc: ReceiptDoc,
-)
 
-@Serializable
-data class JobStatus(val id: String, val kind: String, val title: String, val refId: String?, val printer: String, val status: String,
-                     val error: String, val late: Boolean, val createdAt: Long)
 
 /**
  * Print jobs: written inside business transactions ([enqueue]), claimed by print stations with a lease, reported

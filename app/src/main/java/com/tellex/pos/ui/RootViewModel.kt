@@ -1,86 +1,114 @@
 package com.tellex.pos.ui
 
+import android.util.Log
 import androidx.lifecycle.viewModelScope
+import com.tellex.pos.cloudproto.DeviceKinds
+import com.tellex.pos.cloudproto.Entitlement
+import com.tellex.pos.core.L
 import com.tellex.pos.core.Lang
 import com.tellex.pos.data.DevicePrefs
-import com.tellex.pos.data.repo.AuthRepository
-import com.tellex.pos.data.repo.SettingsRepository
-import com.tellex.pos.domain.Session
-import com.tellex.pos.sync.DeviceMode
+import com.tellex.pos.device.DeviceStore
+import com.tellex.pos.device.Registration
+import com.tellex.pos.net.Cloud
+import com.tellex.pos.net.Live
+import com.tellex.pos.net.NetworkException
+import com.tellex.pos.pos.CounterStore
+import com.tellex.pos.pos.CounterSync
+import com.tellex.pos.pos.PosApi
+import com.tellex.pos.pos.SignIn
+import com.tellex.pos.pos.StaffSession
+import com.tellex.pos.station.PrintStation
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 sealed interface StartState {
-    data object Loading : StartState; data object ChooseMode : StartState; data object NeedsSetup : StartState; data object Ready : StartState
-    data object Waiter : StartState; data class Failed(val msg: String) : StartState
+    data object Loading : StartState
+    data object Register : StartState
+    data object Counter : StartState
+    data object Waiter : StartState
+    /** Registered as a kitchen screen, display or print helper: those run in a browser or the Windows helper. */
+    data class Other(val kind: String) : StartState
 }
 
 @HiltViewModel
 class RootViewModel @Inject constructor(
-    private val auth: AuthRepository,
-    private val settings: SettingsRepository,
+    private val device: DeviceStore,
+    private val api: PosApi,
+    private val cloud: Cloud,
+    private val live: Live,
+    private val sync: CounterSync,
+    private val station: PrintStation,
+    private val store: CounterStore,
+    private val signIn: SignIn,
     private val prefs: DevicePrefs,
-    private val license: com.tellex.pos.data.repo.LicenseRepository,
-    private val lan: com.tellex.pos.sync.LanPrefs,
-    val session: Session,
+    val session: StaffSession,
     val approvals: ApprovalController,
     events: AppEvents,
 ) : BaseViewModel(events) {
-    private val _start = MutableStateFlow<StartState>(StartState.Loading)
-    val start: StateFlow<StartState> = _start.asStateFlow()
+    val start: StateFlow<StartState> = device.registration.map { stateOf(it) }.stateIn(viewModelScope, SharingStarted.Eagerly, StartState.Loading)
     val messages = events.messages
-    val printerEvents = events.printerEvents
+    val online: StateFlow<Boolean> = cloud.online
+    private val _entitlement = MutableStateFlow<Entitlement?>(null)
+    /** Null until the cloud has answered; [Entitlement.usable] false = billing is paused for this outlet. */
+    val entitlement: StateFlow<Entitlement?> = _entitlement.asStateFlow()
+
+    private fun stateOf(r: Registration?): StartState = when {
+        r == null -> StartState.Register
+        r.kind == DeviceKinds.COUNTER -> StartState.Counter
+        r.kind == DeviceKinds.WAITER -> StartState.Waiter
+        else -> StartState.Other(r.kind)
+    }
 
     init {
+        viewModelScope.launch { session.setLang(prefs.langNow()) }
         viewModelScope.launch {
-            try {
-                session.setLang(prefs.langNow())
-                val ready = auth.isSetupComplete()
-                if (ready && lan.mode.value == DeviceMode.UNSET) lan.setMode(DeviceMode.MAIN) // installs from before v1.2
-                _start.value = when {
-                    lan.mode.value == DeviceMode.WAITER -> StartState.Waiter
-                    ready -> { license.tick(); StartState.Ready }
-                    lan.mode.value == DeviceMode.UNSET -> StartState.ChooseMode
-                    else -> StartState.NeedsSetup
-                }
-            } catch (e: Exception) {
-                android.util.Log.e("Tellex", "startup", e)
-                _start.value = StartState.Failed(e.message ?: e.javaClass.simpleName)
+            device.registration.map { it?.deviceId to it?.kind }.distinctUntilChanged().collect { (id, _) ->
+                val r = device.current
+                if (id == null || r == null) { stopAll(); session.signOut(); return@collect }
+                if (r.isCounter) { store.load(); store.bindOutlet(r.outletId); sync.start(); station.start() } else { sync.stop(); station.stop() }
+                if (r.isCounter || r.isWaiter) live.start() else live.stop()
+                hello()
             }
         }
-        viewModelScope.launch { settings.pos.collect { session.ownerOnlyVoid = it.requireOwnerForAdminVoid } }
-        // license clock guard: remember the highest time seen (only once the restaurant is set up)
-        viewModelScope.launch {
-            while (true) {
-                delay(60_000)
-                if (_start.value == StartState.Ready) license.tick()
-            }
-        }
-        // idle auto-lock
+        // back online: check the outlet and this device again
+        viewModelScope.launch { cloud.online.filter { it }.collect { if (device.current != null) hello() } }
+        viewModelScope.launch { sync.notes.collect { events.info(it) } }
+        viewModelScope.launch { station.problems.collect { events.error(it) } }
+        // idle lock
         viewModelScope.launch {
             while (true) {
                 delay(15_000)
-                val u = session.user.value ?: continue
-                val mins = runCatching { settings.posNow().idleLockMinutes }.getOrDefault(10)
-                if (System.currentTimeMillis() - session.lastActivity > mins * 60_000L) {
-                    android.util.Log.i("Tellex", "auto-lock ${u.id}")
-                    session.logout()
-                }
+                if (session.idleExpired()) signIn.signOut(L("Locked after no use. Sign in again.", "इस्तेमाल न होने पर लॉक हुआ। फिर से साइन इन करें।"))
             }
         }
     }
 
-    fun chooseMode(m: DeviceMode) {
-        lan.setMode(m)
-        _start.value = when (m) { DeviceMode.WAITER -> StartState.Waiter; DeviceMode.MAIN -> StartState.NeedsSetup; DeviceMode.UNSET -> StartState.ChooseMode }
+    private fun stopAll() { sync.stop(); station.stop(); live.stop() }
+
+    private suspend fun hello() {
+        try {
+            val h = api.hello(store.queue.value.size.takeIf { device.current?.isCounter == true })
+            device.updateNames(h.outletName, h.businessName, h.label)
+            if (h.server.isNotBlank()) device.moveServer(h.server)
+            _entitlement.value = h.entitlement
+        } catch (e: CancellationException) { throw e } catch (e: NetworkException) {
+            // offline: the counter keeps billing from its copy; the next reconnect says hello again
+        } catch (e: Exception) { Log.w("Tellex", "hello failed", e) }
     }
 
-    fun setupDone() { viewModelScope.launch { license.tick() }; _start.value = StartState.Ready }
-
     fun setLang(l: Lang) { session.setLang(l); viewModelScope.launch { prefs.setLang(l) } }
+
+    /** Signed in without internet and the internet is back: sign in again to work online. */
+    fun signInAgain() = launchSafe { signIn.signOut() }
 }

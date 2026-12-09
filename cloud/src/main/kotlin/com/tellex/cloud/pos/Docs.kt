@@ -1,5 +1,6 @@
 package com.tellex.cloud.pos
 
+import com.tellex.pos.cloudproto.*
 import com.tellex.cloud.Tx
 import com.tellex.cloud.json
 import com.tellex.cloud.uuid
@@ -7,7 +8,12 @@ import com.tellex.pos.core.AddonPickDto
 import com.tellex.pos.core.BillLine
 import com.tellex.pos.core.Bps
 import com.tellex.pos.core.ChargeLine
+import com.tellex.pos.core.BillPrint
 import com.tellex.pos.core.DocBuilder
+import com.tellex.pos.core.KotPrint
+import com.tellex.pos.core.KotPrintLine
+import com.tellex.pos.core.PrintDocs
+import com.tellex.pos.core.ShopProfile
 import com.tellex.pos.core.Money
 import com.tellex.pos.core.ReceiptDoc
 import com.tellex.pos.core.TaxMode
@@ -20,20 +26,9 @@ import java.util.UUID
 /** The printed documents, built from the cloud tables. Same layout as the tablet's DocFactory. */
 internal object Docs {
 
-    fun typeLabel(t: String) = when (t) {
-        "DINE_IN" -> "Dine-In"; "TAKEAWAY" -> "Takeaway"; "DELIVERY" -> "Home Delivery"
-        "SWIGGY" -> "Swiggy"; "ZOMATO" -> "Zomato"; "EXPRESS" -> "Counter"; else -> t
-    }
-
-    fun modeLabel(m: String) = when (m) {
-        "CASH" -> "Cash"; "CARD" -> "Card"; "UPI" -> "UPI"; "CREDIT" -> "Credit"; "WALLET" -> "Wallet"; "ONLINE" -> "Online"; else -> m
-    }
-
-    /** NPCI UPI link with a fixed amount, so the customer cannot change it. */
-    fun upiUri(vpa: String, name: String, amountPaise: Long, note: String): String {
-        fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")
-        return "upi://pay?pa=${enc(vpa)}&pn=${enc(name.take(40))}&am=${Money.plain(amountPaise)}&cu=INR&tn=${enc("Bill $note")}"
-    }
+    fun typeLabel(t: String) = PrintDocs.typeLabel(t)
+    fun modeLabel(m: String) = PrintDocs.modeLabel(m)
+    fun upiUri(vpa: String, name: String, amountPaise: Long, note: String) = PrintDocs.upiUri(vpa, name, amountPaise, note)
 
     class Profile(
         val name: String, val address: String, val phone: String, val gstin: String, val fssai: String, val zone: ZoneId,
@@ -48,9 +43,16 @@ internal object Docs {
                 it.getBoolean("price_inclusive"), it.getString("upi_id"), it.getString("upi_name"), it.getBoolean("print_upi_qr"), it.getString("bill_footer"))
         } ?: rule("Outlet not found.", "आउटलेट नहीं मिला।")
 
-    private val addonList = ListSerializer(AddonPickDto.serializer())
+    /** The printed header and bill options; also sent to counters for offline bills. */
+    fun Tx.shopProfile(outlet: UUID): ShopProfile =
+        one("""SELECT name, address, phone, gstin, fssai, timezone, tax_mode, price_inclusive, upi_id, upi_name, print_upi_qr, bill_footer
+               FROM outlets WHERE id = ?""", outlet) {
+            ShopProfile(it.getString("name"), it.getString("address"), it.getString("phone"), it.getString("gstin"), it.getString("fssai"),
+                it.getString("timezone"), it.getString("tax_mode"), it.getBoolean("price_inclusive"), it.getString("upi_id"), it.getString("upi_name"),
+                it.getBoolean("print_upi_qr"), it.getString("bill_footer"))
+        } ?: rule("Outlet not found.", "आउटलेट नहीं मिला।")
 
-    private class KotItem(val qty: Int, val name: String, val nameHi: String, val variant: String, val addons: List<AddonPickDto>, val note: String)
+    private val addonList = ListSerializer(AddonPickDto.serializer())
 
     /**
      * A KOT for its kitchen. [onlyItems] prints just those lines (a cancel slip); [banner] goes under the header
@@ -58,109 +60,33 @@ internal object Docs {
      */
     fun Tx.kot(outlet: UUID, kotId: UUID, banner: String? = null, onlyItems: Collection<UUID>? = null, cancel: Boolean = false): ReceiptDoc? {
         val zone = profile(outlet).zone
-        class K(val no: Long, val kitchen: String, val type: String, val table: String?, val orderNo: Long, val by: String, val at: Long, val platformRef: String,
-                val isNc: Boolean, val ncReason: String)
+        val items = query("""SELECT id, qty, name, name_hi, variant_name, addons::text AS addons, note, status FROM order_items WHERE kot_id = ? ORDER BY line_seq""", kotId) {
+            Triple(it.uuid("id")!!, it.getString("status"), KotPrintLine(it.getInt("qty"), it.getString("name"), it.getString("name_hi"), it.getString("variant_name"),
+                runCatching { json.decodeFromString(addonList, it.getString("addons")) }.getOrDefault(emptyList()).map { a -> a.name }, it.getString("note")))
+        }.filter { (id, status, _) -> if (onlyItems != null) id in onlyItems else status == "ACTIVE" }.map { it.third }
         val k = one("""SELECT k.kot_no, COALESCE(kt.name, 'Kitchen') AS kitchen, o.type, t.name AS table_name, o.order_no,
                               COALESCE(w.name, s.name, '') AS by_name, k.created_at, o.platform_ref, k.is_nc, k.nc_reason
                        FROM kots k JOIN orders o ON o.id = k.order_id LEFT JOIN kitchens kt ON kt.id = k.kitchen_id
                        LEFT JOIN dining_tables t ON t.id = o.table_id LEFT JOIN staff w ON w.id = o.waiter_id LEFT JOIN staff s ON s.id = k.created_by
                        WHERE k.id = ? AND k.outlet_id = ?""", kotId, outlet) {
-            K(it.getLong("kot_no"), it.getString("kitchen"), it.getString("type"), it.getString("table_name"), it.getLong("order_no"), it.getString("by_name"),
-                it.getTimestamp("created_at").time, it.getString("platform_ref"), it.getBoolean("is_nc"), it.getString("nc_reason"))
+            KotPrint(it.getLong("kot_no"), it.getString("kitchen"), it.getString("type"), it.getString("table_name"), it.getLong("order_no"), it.getString("by_name"),
+                it.getTimestamp("created_at").time, it.getString("platform_ref"), it.getBoolean("is_nc"), it.getString("nc_reason"), items)
         } ?: return null
-        val items = query("""SELECT id, qty, name, name_hi, variant_name, addons::text AS addons, note, status FROM order_items WHERE kot_id = ? ORDER BY line_seq""", kotId) {
-            Triple(it.uuid("id")!!, it.getString("status"), KotItem(it.getInt("qty"), it.getString("name"), it.getString("name_hi"), it.getString("variant_name"),
-                runCatching { json.decodeFromString(addonList, it.getString("addons")) }.getOrDefault(emptyList()), it.getString("note")))
-        }.filter { (id, status, _) -> if (onlyItems != null) id in onlyItems else status == "ACTIVE" }.map { it.third }
-        if (items.isEmpty()) return null
-        val at = if (cancel) System.currentTimeMillis() else k.at
-        val d = DocBuilder()
-        if (cancel) d.text("*** CANCEL ***", 2, true, 1, inverted = true)
-        d.center("KOT - ${k.kitchen}", 1, true)
-        d.lr("KOT #${k.no}", TimeUtil.time(at, zone), 1, true)
-        d.lr(if (k.table != null) "Table: ${k.table}" else "${typeLabel(k.type)} #${k.orderNo}", TimeUtil.date(at, zone), 1, true)
-        if (k.platformRef.isNotBlank()) d.text("${typeLabel(k.type)} ID: ${k.platformRef}", 0, true)
-        if (k.by.isNotBlank()) d.text("By: ${k.by}")
-        (banner ?: if (k.isNc) "NC - FREE (${k.ncReason})" else null)?.let { d.text(it, 1, true, 1, inverted = !cancel) }
-        d.hr()
-        val w = listOf(1f, 6f); val a = listOf(0, 0)
-        items.forEach { i ->
-            d.cols(listOf("${i.qty}", if (i.variant.isBlank()) i.name else "${i.name} (${i.variant})"), w, a, bold = true, size = 1)
-            if (i.nameHi.isNotBlank()) d.cols(listOf("", i.nameHi + if (i.variant.isNotBlank()) " (${i.variant})" else ""), w, a, size = 1)
-            i.addons.forEach { x -> d.cols(listOf("", "+ ${x.name}"), w, a, bold = true) }
-            if (i.note.isNotBlank()) d.cols(listOf("", "» ${i.note}"), w, a, bold = true)
-        }
-        d.hr()
-        d.lr("Items: ${items.size}", "Qty: ${items.sumOf { it.qty }}", 0, true)
-        return d.build()
+        return PrintDocs.kot(k, zone, banner, cancel)
     }
 
     fun Tx.bill(outlet: UUID, billId: UUID, duplicate: Boolean): ReceiptDoc? {
-        val p = profile(outlet)
-        class B(val label: String, val type: String, val table: String, val at: Long, val cashier: String, val cName: String, val cPhone: String, val cGstin: String,
-                val gross: Long, val discount: Long, val discountLabel: String, val taxable: Long, val roundOff: Long, val total: Long, val nc: Long,
-                val status: String, val voidReason: String, val items: String, val charges: String, val taxRows: String)
+        val p = shopProfile(outlet)
+        val pays = query("SELECT mode, SUM(amount) FROM payments WHERE bill_id = ? GROUP BY mode ORDER BY mode", billId) { it.getString(1) to it.getLong(2) }
         val b = one("""SELECT b.*, COALESCE(s.name, '') AS cashier FROM bills b LEFT JOIN staff s ON s.id = b.created_by WHERE b.id = ? AND b.outlet_id = ?""", billId, outlet) {
-            B(it.getString("bill_label"), it.getString("order_type"), it.getString("table_label"), it.getTimestamp("created_at").time, it.getString("cashier"),
+            BillPrint(it.getString("bill_label"), it.getString("order_type"), it.getString("table_label"), it.getTimestamp("created_at").time, it.getString("cashier"),
                 it.getString("customer_name"), it.getString("customer_phone"), it.getString("customer_gstin"), it.getLong("items_gross"), it.getLong("discount"),
                 it.getString("discount_label"), it.getLong("taxable"), it.getLong("round_off"), it.getLong("total"), it.getLong("nc_value"), it.getString("status"),
-                it.getString("void_reason"), it.getString("items"), it.getString("charge_lines"), it.getString("tax_rows"))
+                it.getString("void_reason"), json.decodeFromString(ListSerializer(BillLine.serializer()), it.getString("items")),
+                json.decodeFromString(ListSerializer(ChargeLine.serializer()), it.getString("charge_lines")),
+                json.decodeFromString(ListSerializer(TaxRowDto.serializer()), it.getString("tax_rows")), pays)
         } ?: return null
-        val lines = json.decodeFromString(ListSerializer(BillLine.serializer()), b.items)
-        val charges = json.decodeFromString(ListSerializer(ChargeLine.serializer()), b.charges)
-        val rows = json.decodeFromString(ListSerializer(TaxRowDto.serializer()), b.taxRows)
-        val pays = query("SELECT mode, SUM(amount) FROM payments WHERE bill_id = ? GROUP BY mode ORDER BY mode", billId) { it.getString(1) to it.getLong(2) }
-        val d = DocBuilder()
-        if (b.status == "VOID") d.text("*** CANCELLED BILL ***", 1, true, 1, inverted = true)
-        if (duplicate) d.center("DUPLICATE", 1, true)
-        d.center(p.name, 2, true)
-        if (p.address.isNotBlank()) d.center(p.address)
-        if (p.phone.isNotBlank()) d.center("Ph: ${p.phone}")
-        if (p.gstin.isNotBlank()) d.center("GSTIN: ${p.gstin}")
-        if (p.fssai.isNotBlank()) d.center("FSSAI: ${p.fssai}")
-        d.center(when { p.taxMode == TaxMode.GST_REGULAR && p.gstin.isNotBlank() -> "TAX INVOICE"; p.taxMode == TaxMode.COMPOSITION -> "BILL OF SUPPLY"; else -> "BILL" }, 1, true)
-        d.hr()
-        d.lr("Bill: ${b.label}", TimeUtil.date(b.at, p.zone), 0, true)
-        d.lr("${typeLabel(b.type)}: ${b.table}", TimeUtil.time(b.at, p.zone))
-        if (b.cashier.isNotBlank()) d.text("Cashier: ${b.cashier}")
-        if (b.cName.isNotBlank() || b.cPhone.isNotBlank()) d.text("Customer: ${b.cName} ${b.cPhone}".trim())
-        if (b.cGstin.isNotBlank()) d.text("Cust. GSTIN: ${b.cGstin}")
-        d.hr()
-        val w = listOf(5f, 1.4f, 2.4f, 2.8f); val a = listOf(0, 2, 2, 2)
-        d.cols(listOf("Item", "Qty", "Rate", "Amount"), w, a, bold = true)
-        d.hr()
-        lines.forEach { l ->
-            d.cols(listOf(l.name + if (l.isNc) " (NC)" else "", "${l.qty}", Money.plain(l.rate), if (l.isNc) "0.00" else Money.plain(l.amount)), w, a)
-            if (l.detail.isNotBlank()) d.cols(listOf("  " + l.detail, "", "", ""), w, a)
-        }
-        d.hr()
-        d.lr("Sub Total (${lines.sumOf { it.qty }} items)", Money.plain(b.gross))
-        if (b.discount > 0) d.lr("Discount ${b.discountLabel}".trim(), "-" + Money.plain(b.discount))
-        charges.forEach { d.lr(it.label, Money.plain(it.amount)) }
-        if (p.taxMode == TaxMode.GST_REGULAR) {
-            if (p.priceInclusive) d.text("(Prices are inclusive of GST)")
-            d.lr("Taxable Value", Money.plain(b.taxable))
-            rows.filter { it.taxBps > 0 }.forEach { r ->
-                if (r.igst > 0) d.lr("IGST @${Bps.format(r.taxBps)}", Money.plain(r.igst))
-                else { d.lr("CGST @${Bps.format(r.taxBps / 2)}", Money.plain(r.cgst)); d.lr("SGST @${Bps.format(r.taxBps / 2)}", Money.plain(r.sgst)) }
-            }
-        }
-        if (b.roundOff != 0L) d.lr("Round Off", Money.plain(b.roundOff))
-        d.hr(false)
-        d.lr("TOTAL", Money.format(b.total), 2, true)
-        d.hr(false)
-        if (b.nc > 0) d.text("Complimentary items value: ${Money.plain(b.nc)}")
-        if (pays.isNotEmpty()) d.text("Paid: " + pays.joinToString(", ") { "${modeLabel(it.first)} ${Money.plain(it.second)}" })
-        else if (b.status == "UNPAID" && p.printUpiQr && p.upiId.isNotBlank()) {
-            d.center("Scan & pay with any UPI app", 0, true)
-            d.qr(upiUri(p.upiId, p.upiName.ifBlank { p.name }, b.total, b.label))
-        }
-        if (b.status == "VOID") d.text("Cancelled: ${b.voidReason}", 0, true)
-        d.feed()
-        if (p.taxMode == TaxMode.GST_REGULAR && p.gstin.isNotBlank()) d.center("SAC: 996331")
-        if (p.footer.isNotBlank()) d.center(p.footer, 0, true)
-        d.center("Powered by Tellex POS")
-        return d.build()
+        return PrintDocs.bill(p, b, duplicate)
     }
 
     fun Tx.receipt(outlet: UUID, receiptId: UUID): ReceiptDoc? {
@@ -214,6 +140,8 @@ internal object Docs {
         d.lr("Cancelled bills", "${s.voidCount} / ${Money.plain(s.voidAmount)}")
         d.lr("Cancelled items", "${s.cancelledItems} / ${Money.plain(s.cancelledValue)}")
         d.lr("Free (NC) items value", Money.plain(s.ncValue))
+        if (s.offlineBills > 0) d.lr("Bills made offline", "${s.offlineBills}")
+        if (s.lateBills > 0) d.lr("Uploaded after close", "${s.lateBills} / ${Money.plain(s.lateAmount)}", 0, true)
         if (!z && (s.unpaidCount > 0 || s.runningOrders > 0)) d.lr("Unpaid bills / running orders", "${s.unpaidCount} / ${s.runningOrders}")
         d.hr()
         d.lr("Opening Cash", Money.plain(s.wp.openingCash))

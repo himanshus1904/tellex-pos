@@ -42,7 +42,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.tellex.pos.core.L
 import com.tellex.pos.core.PosError
-import com.tellex.pos.data.db.User
+import com.tellex.pos.pos.Person
 import com.tellex.pos.core.label
 import com.tellex.pos.ui.ApprovalController
 import com.tellex.pos.ui.LocalLang
@@ -98,16 +98,23 @@ fun PinPad(length: Int, onComplete: (String) -> Unit, modifier: Modifier = Modif
 }
 
 /** Manager override dialog: pick an approver, they enter their PIN. */
+/** Manager approval: pick an approver, they enter their PIN (checked by the cloud, or on this counter when offline). */
 @Composable
 fun ApprovalDialog(controller: ApprovalController) {
-    val req = controller.request.collectAsStateValue() ?: return
+    val req = controller.request.collectAsState().value ?: return
     val lang = LocalLang.current
-    var approvers by remember(req) { mutableStateOf<List<User>?>(null) }
-    var chosen by remember(req) { mutableStateOf<User?>(null) }
+    var approvers by remember(req) { mutableStateOf<List<Person>?>(null) }
+    var loadError by remember(req) { mutableStateOf<String?>(null) }
+    var chosen by remember(req) { mutableStateOf<Person?>(null) }
     var error by remember(req) { mutableStateOf<String?>(null) }
     var attempt by remember(req) { mutableStateOf(0) }
+    var checking by remember(req) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(req) { approvers = controller.approvers(req.perm); if (approvers?.size == 1) chosen = approvers!!.first() }
+    LaunchedEffect(req) {
+        try { approvers = controller.approvers(req.perm); if (approvers?.size == 1) chosen = approvers!!.first() }
+        catch (e: PosError) { loadError = e.msg.get(lang) }
+        catch (e: Exception) { loadError = L("Could not load the list. Try again.", "सूची नहीं खुली। दोबारा कोशिश करें।").get(lang) }
+    }
     AlertDialog(
         onDismissRequest = { controller.dismiss() },
         title = { Column { Text(tr(T.managerApproval), style = MaterialTheme.typography.titleLarge); Text(tr(req.perm.label), style = MaterialTheme.typography.bodyLarge, color = TxColors.Muted) } },
@@ -115,6 +122,7 @@ fun ApprovalDialog(controller: ApprovalController) {
             Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
                 val list = approvers
                 when {
+                    loadError != null -> Text(loadError!!, color = TxColors.Danger)
                     list == null -> Text("…")
                     list.isEmpty() -> Text(tr(T.noApprovers), color = TxColors.Danger)
                     chosen == null -> {
@@ -123,16 +131,18 @@ fun ApprovalDialog(controller: ApprovalController) {
                         list.forEach { u -> ListRow(u.name, tr(u.role.label()), Modifier.padding(vertical = 4.dp), onClick = { chosen = u }) }
                     }
                     else -> {
-                        Text("${chosen!!.name} — ${tr(T.enterPin)}", style = MaterialTheme.typography.titleMedium)
+                        val who = chosen!!
+                        Text("${who.name} — ${tr(T.enterPin)}", style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.height(8.dp))
                         PinPad(
-                            length = if (chosen!!.role == com.tellex.pos.core.Role.OWNER) 6 else 4,
-                            error = error, resetKey = attempt,
+                            length = who.pinLength, error = error, resetKey = attempt, enabled = !checking,
                             onComplete = { pin ->
+                                checking = true
                                 scope.launch {
-                                    try { controller.complete(controller.approve(chosen!!.id, pin, req.perm)) }
+                                    try { controller.complete(controller.approve(who, pin, req.perm)) }
                                     catch (e: PosError) { error = e.msg.get(lang); attempt++ }
                                     catch (e: Exception) { error = L("Could not verify. Try again.", "जाँच नहीं हो पाई। दोबारा कोशिश करें।").get(lang); attempt++ }
+                                    finally { checking = false }
                                 }
                             },
                         )
@@ -144,6 +154,3 @@ fun ApprovalDialog(controller: ApprovalController) {
         dismissButton = { BigButton(tr(T.cancel), { controller.dismiss() }, kind = BtnKind.NEUTRAL, height = 52.dp) },
     )
 }
-
-@Composable
-private fun <T> kotlinx.coroutines.flow.StateFlow<T>.collectAsStateValue(): T = collectAsState().value

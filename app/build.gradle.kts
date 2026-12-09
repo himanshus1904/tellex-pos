@@ -17,8 +17,8 @@ android {
         applicationId = "com.tellex.pos"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "2.3.0"
+        versionCode = 6
+        versionName = "3.0.0"
         vectorDrawables { useSupportLibrary = true }
     }
 
@@ -63,19 +63,12 @@ android {
         buildConfig = true
     }
     packaging {
-        resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "META-INF/INDEX.LIST", "META-INF/io.netty.versions.properties")
+        resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "META-INF/INDEX.LIST")
     }
     testOptions {
         unitTests.isReturnDefaultValues = true
         unitTests.isIncludeAndroidResources = true
     }
-    // Room schema history, so migration tests (Robolectric reads the debug assets) can build every old database version.
-    // Debug builds only; release APKs do not carry the schemas.
-    sourceSets.getByName("debug").assets.srcDirs(files("$projectDir/schemas"))
-}
-
-ksp {
-    arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 dependencies {
@@ -98,19 +91,12 @@ dependencies {
     ksp(libs.hilt.compiler)
     implementation(libs.hilt.navigation.compose)
 
-    implementation(libs.room.runtime)
-    implementation(libs.room.ktx)
-    ksp(libs.room.compiler)
-    implementation(libs.sqlcipher)
-    implementation(libs.androidx.sqlite)
 
     implementation(libs.coroutines.android)
     implementation(libs.serialization.json)
     implementation(libs.zxing.core)
     implementation(libs.coil.compose)
     implementation(libs.datastore.preferences)
-    implementation(libs.ktor.server.cio)
-    implementation(libs.ktor.server.websockets)
     implementation(libs.ktor.client.cio)
     implementation(libs.ktor.client.websockets)
     implementation(libs.zxing.embedded) { isTransitive = false } // QR scanner; zxing core is already above
@@ -119,8 +105,4 @@ dependencies {
     testImplementation(libs.coroutines.test)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
-    testImplementation(libs.room.testing)
-    // end-to-end sync tests run the real cloud server in-process (needs a PostgreSQL; skipped without one)
-    testImplementation(project(":cloud"))
-    testImplementation(libs.ktor.server.test.host)
 }

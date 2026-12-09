@@ -2,6 +2,7 @@
 
 package com.tellex.cloud.pos
 
+import com.tellex.pos.cloudproto.*
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.UseSerializers
 
@@ -18,11 +19,7 @@ import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
-@Serializable data class ExpenseHeadRow(val id: UUID, val name: String, val active: Boolean)
 
-@Serializable data class ExpenseIn(
-    val headId: UUID, val spentAt: Instant, val amount: Long, val mode: String, val paidTo: String = "", val note: String = "",
-)
 
 @Serializable data class VoucherRow(
     val id: UUID, val no: Long, val headId: UUID, val head: String, val spentAt: Long, val amount: Long, val mode: String,
@@ -170,9 +167,6 @@ class Expenses(private val db: Db, private val devices: Devices, private val eve
     }
 }
 
-@Serializable data class StockRow(val itemId: UUID, val code: String, val name: String, val category: String, val qty: Long, val lowAlert: Long, val available: Boolean) {
-    val low get() = qty <= lowAlert
-}
 @Serializable data class StockTxnRow(val at: Long, val type: String, val qty: Long, val reason: String, val by: String)
 
 /** Stock entries for items with stock tracking on (ported from StockRepository). Sales move stock in [Billing]. */

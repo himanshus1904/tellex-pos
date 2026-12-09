@@ -4,6 +4,7 @@ import com.tellex.cloud.Actor
 import com.tellex.cloud.StaffCtx
 import com.tellex.cloud.Tx
 import com.tellex.cloud.uuid
+import com.tellex.pos.core.BillingRules
 import com.tellex.pos.core.JournalLines
 import com.tellex.pos.core.L
 import com.tellex.pos.core.PosError
@@ -62,12 +63,15 @@ data class OutletCfg(
     val taxMode: TaxMode, val priceInclusive: Boolean, val interState: Boolean, val defaultTaxBps: Int, val roundOff: Boolean,
     val parcelType: String, val parcelValue: Long, val deliveryType: String, val deliveryValue: Long,
     val cashierMaxDiscountBps: Int, val blockOutOfStock: Boolean, val autoPrintBill: Boolean, val walletBonusBps: Int,
+    /** The same rules as sent to counters for offline billing. */
+    val rules: BillingRules,
 )
 
 internal fun Tx.outletCfg(outlet: UUID): OutletCfg =
     one("""SELECT o.id, o.business_id, o.name, o.timezone, o.bill_prefix, o.bill_start_no, o.tax_mode, o.price_inclusive, o.inter_state,
                   o.default_tax_bps, o.round_off, s.parcel_charge_type, s.parcel_charge_value, s.delivery_charge_type, s.delivery_charge_value,
-                  s.cashier_max_discount_bps, s.block_out_of_stock, s.auto_print_bill, s.wallet_bonus_bps
+                  s.cashier_max_discount_bps, s.block_out_of_stock, s.auto_print_bill, s.wallet_bonus_bps,
+                  s.auto_print_kot, s.bill_copies, s.kot_copies, s.owner_only_void
            FROM outlets o JOIN outlet_settings s ON s.outlet_id = o.id WHERE o.id = ?""", outlet) {
         OutletCfg(
             it.uuid("id")!!, it.uuid("business_id")!!, it.getString("name"), TimeUtil.zoneOf(it.getString("timezone")),
@@ -76,6 +80,10 @@ internal fun Tx.outletCfg(outlet: UUID): OutletCfg =
             it.getBoolean("inter_state"), it.getInt("default_tax_bps"), it.getBoolean("round_off"),
             it.getString("parcel_charge_type"), it.getLong("parcel_charge_value"), it.getString("delivery_charge_type"), it.getLong("delivery_charge_value"),
             it.getInt("cashier_max_discount_bps"), it.getBoolean("block_out_of_stock"), it.getBoolean("auto_print_bill"), it.getInt("wallet_bonus_bps"),
+            BillingRules(it.getString("tax_mode"), it.getBoolean("price_inclusive"), it.getBoolean("inter_state"), it.getInt("default_tax_bps"),
+                it.getBoolean("round_off"), it.getString("parcel_charge_type"), it.getLong("parcel_charge_value"), it.getString("delivery_charge_type"),
+                it.getLong("delivery_charge_value"), it.getInt("cashier_max_discount_bps"), it.getBoolean("block_out_of_stock"), it.getBoolean("auto_print_kot"),
+                it.getBoolean("auto_print_bill"), it.getInt("bill_copies"), it.getInt("kot_copies"), it.getBoolean("owner_only_void")),
         )
     } ?: rule("Outlet not found.", "आउटलेट नहीं मिला।")
 

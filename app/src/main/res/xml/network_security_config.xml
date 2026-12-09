@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Cleartext only matters for LAN printers (raw TCP, not HTTP) and the local waiter link,
-     whose payloads are AES-GCM encrypted at the app layer. -->
+<!-- The app talks to the Tellex cloud over HTTPS only. Network printers use raw TCP, which this does not affect. -->
 <network-security-config>
-    <base-config cleartextTrafficPermitted="true">
+    <base-config cleartextTrafficPermitted="false">
         <trust-anchors><certificates src="system" /></trust-anchors>
     </base-config>
 </network-security-config>

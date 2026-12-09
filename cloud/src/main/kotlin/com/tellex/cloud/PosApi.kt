@@ -2,11 +2,10 @@
 
 package com.tellex.cloud
 
+import com.tellex.pos.cloudproto.*
 import com.tellex.cloud.pos.AddonGroupIn
 import com.tellex.cloud.pos.AddonIn
 import com.tellex.cloud.pos.Choice
-import com.tellex.cloud.pos.CustomerIn
-import com.tellex.cloud.pos.ExpenseIn
 import com.tellex.cloud.pos.ItemIn
 import com.tellex.cloud.pos.ItemOverrideIn
 import com.tellex.cloud.pos.Line
@@ -39,54 +38,16 @@ import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
-// ---------------------------------------------------------------- requests
+// ---------------------------------------------------------------- requests (the shared ones are in cloudproto/Pos.kt)
 
-@Serializable data class DiscountIn(val kind: String, val value: Long) {
-    fun toCore(): Discount = when (kind) {
-        "PERCENT" -> Discount.Percent(value.toInt().also { if (value !in 0..10_000) throw bad("Enter a valid discount.") })
-        "FLAT" -> Discount.Flat(value)
-        else -> throw bad("Unknown discount.")
-    }
+internal fun DiscountIn.toCore(): Discount = when (kind) {
+    "PERCENT" -> Discount.Percent(value.toInt().also { if (value !in 0..10_000) throw bad("Enter a valid discount.") })
+    "FLAT" -> Discount.Flat(value)
+    else -> throw bad("Unknown discount.")
 }
-@Serializable data class LineIn(val itemId: UUID, val qty: Int, val note: String = "", val variantId: UUID? = null, val addonIds: List<UUID> = emptyList())
-@Serializable data class SubmitReq(
-    val type: String, val tableId: UUID? = null, val orderId: UUID? = null, val lines: List<LineIn>, val requestId: String,
-    val nc: Boolean = false, val ncReason: String = "", val approval: String? = null,
-)
-@Serializable data class SubmitRes(val orderId: UUID, val kotIds: List<UUID>, val repeated: Boolean)
-@Serializable data class ReasonReq(val reason: String = "", val approval: String? = null, val version: Int? = null, val delete: Boolean = false, val qty: Int = 1)
-@Serializable data class MoveReq(val tableId: UUID, val itemIds: List<UUID> = emptyList(), val approval: String? = null)
-@Serializable data class InfoReq(
-    val customerName: String = "", val customerPhone: String = "", val address: String = "", val riderId: UUID? = null, val platformRef: String = "",
-    val guests: Int = 0, val customerId: UUID? = null, val version: Int? = null,
-)
-@Serializable data class KitchenStatusReq(val status: String)
-@Serializable data class PreviewReq(val orderIds: List<UUID>, val discount: DiscountIn? = null)
-@Serializable data class PreviewRes(
-    val orderIds: List<UUID>, val lines: List<BillLine>, val charges: List<ChargeLine>, val itemsGross: Long, val chargesGross: Long, val discount: Long,
-    val taxable: Long, val cgst: Long, val sgst: Long, val igst: Long, val roundOff: Long, val total: Long, val ncValue: Long, val unsentCount: Int,
-)
-@Serializable data class PayReq(val mode: String, val amount: Long, val reference: String = "", val customerId: UUID? = null)
-@Serializable data class CreateBillReq(
-    val orderIds: List<UUID>, val discount: DiscountIn? = null, val discountReason: String = "", val approval: String? = null, val print: Boolean = true,
-    val versions: Map<String, Int> = emptyMap(),
-)
-@Serializable data class SettleReq(val payments: List<PayReq>, val requestId: String, val approval: String? = null)
-@Serializable data class QuickBillReq(
-    val orderIds: List<UUID>, val discount: DiscountIn? = null, val discountReason: String = "", val payments: List<PayReq>, val requestId: String,
-    val discountApproval: String? = null, val creditApproval: String? = null, val versions: Map<String, Int> = emptyMap(),
-)
-@Serializable data class VoidReq(val reason: String, val reopen: Boolean = false, val approval: String? = null)
-@Serializable data class IdRes(val id: UUID)
-@Serializable data class DayOpenReq(val openingCash: Long)
-@Serializable data class DayCloseReq(val countedCash: Long, val note: String = "")
-@Serializable data class DayRes(val current: com.tellex.cloud.pos.WorkPeriod?, val summary: com.tellex.cloud.pos.DaySummary?)
-@Serializable data class FindCustomerReq(val name: String, val phone: String, val address: String = "", val consent: Boolean = false)
-@Serializable data class MoneyReq(val amount: Long, val mode: String, val reference: String = "", val note: String = "", val requestId: String? = null)
+
 @Serializable data class ImportReq(val csv: String, val apply: Boolean = true)
-@Serializable data class AvailableReq(val available: Boolean)
 @Serializable data class StockReq(val itemId: UUID, val qty: Long, val type: String, val reason: String = "")
-@Serializable data class DoneReq(val ok: Boolean, val error: String = "")
 @Serializable data class NameReq(val id: UUID? = null, val name: String, val nameHi: String = "", val kitchenId: UUID? = null, val sortOrder: Int = 0, val active: Boolean = true)
 @Serializable data class OutletKitchenReq(val kitchenId: UUID, val printerId: UUID? = null, val printKot: Boolean = true, val showOnScreen: Boolean = true)
 @Serializable data class ItemGroupsReq(val groupIds: List<UUID>)
@@ -94,8 +55,6 @@ import java.util.UUID
 @Serializable data class TablesReq(val areaId: UUID, val prefix: String, val from: Int = 1, val count: Int)
 @Serializable data class RiderReq(val id: UUID? = null, val name: String, val phone: String = "", val active: Boolean = true)
 @Serializable data class SampleReq(val withMenu: Boolean = true, val tables: Int = 10)
-@Serializable data class ExpenseReq(val expense: ExpenseIn, val requestId: String? = null, val approval: String? = null)
-@Serializable data class CountRes(val count: Int)
 @Serializable data class FloorSetup(val areas: List<com.tellex.cloud.pos.AreaRow>, val tables: List<com.tellex.cloud.pos.TableRow>)
 @Serializable data class LedgerRes(val opening: Long, val rows: List<com.tellex.cloud.pos.LedgerRow>)
 
@@ -211,7 +170,7 @@ fun Route.posApi(app: CloudApp, limited: suspend ApplicationCall.(suspend () -> 
         call.limited {
             val w = call.staff()
             val cur = S.day.current(w.scope, w.outletId)
-            DayRes(cur, cur?.let { S.day.summary(w.scope, w.outletId, it.id) }).toJson()
+            DayRes(cur, cur?.let { S.day.summary(w.scope, w.outletId, it.id) }, S.day.pendingDevices(w.scope, w.outletId)).toJson()
         }
     }
     post("/v1/pos/day/open") { call.limited { S.day.open(call.staff().c, call.receiveJson<DayOpenReq>(1024).openingCash) } }
@@ -244,6 +203,25 @@ fun Route.posApi(app: CloudApp, limited: suspend ApplicationCall.(suspend () -> 
     get("/v1/pos/print/problems") { call.limited { S.print.problems(call.staff()).toJson() } }
     post("/v1/pos/print/{jid}/retry") { call.limited { S.print.retry(call.staff(), call.uuid("jid")) } }
     post("/v1/pos/print/{jid}/cancel") { call.limited { S.print.cancel(call.staff(), call.uuid("jid")) } }
+
+    // ================================================================ counter's offline copy and offline bills (device token, no PIN)
+
+    get("/v1/device/pack") {
+        call.limited {
+            val d = app.devices.device(call, call.ip(), com.tellex.cloud.pos.OfflineBills.KIND)
+            val pack = S.offline.pack(d, app.devices.hello(d, null))
+            // unchanged since the counter's copy: nothing to download
+            if (call.request.queryParameters["have"] == pack.version) "{\"same\":true}" else pack.toJson()
+        }
+    }
+    get("/v1/device/running") { call.limited { S.offline.running(app.devices.device(call, call.ip(), com.tellex.cloud.pos.OfflineBills.KIND)).toJson() } }
+    post("/v1/device/offline-bills") {
+        call.limited {
+            val ip = call.ip()
+            val d = app.devices.device(call, ip, com.tellex.cloud.pos.OfflineBills.KIND)
+            S.offline.upload(d, call.receiveJson<OfflineUploadReq>(4L * 1024 * 1024), ip).toJson()
+        }
+    }
 
     // ================================================================ kitchen screen (device, no PIN) and print stations
 
@@ -356,7 +334,7 @@ fun Route.posApi(app: CloudApp, limited: suspend ApplicationCall.(suspend () -> 
         call.limited {
             val w = call.webRead()
             val cur = S.day.current(w.scope, w.outletId)
-            DayRes(cur, cur?.let { S.day.summary(w.scope, w.outletId, it.id) }).toJson()
+            DayRes(cur, cur?.let { S.day.summary(w.scope, w.outletId, it.id) }, S.day.pendingDevices(w.scope, w.outletId)).toJson()
         }
     }
 
@@ -405,6 +383,7 @@ class PosServices(db: Db, devices: Devices) {
     val stock = com.tellex.cloud.pos.Stock(db, devices, events)
     val setup = com.tellex.cloud.pos.Setup(db, devices, events)
     val screens = com.tellex.cloud.pos.Screens(db, print)
+    val offline = com.tellex.cloud.pos.OfflineBills(db, screens, events)
     init { day = com.tellex.cloud.pos.Day(db, events) }
 }
 
