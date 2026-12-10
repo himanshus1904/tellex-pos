@@ -10,10 +10,14 @@ import type { AggCall, AggOrder, ChannelRes, CheckRes, ItemRow, MenuAdmin, Onlin
 import { PLATFORM, STATE, OnlineList, StoreSwitches, useRing } from '../../ui/online'
 import { act, Check, confirmDialog, Empty, ErrorBox, Field, Input, Loaded, Modal, PageHead, Select, Tabs, toast, useAction, useLoad } from '../../ui/kit'
 import { useOutlet } from '../Console'
+import { useServerInfo } from '../../server'
 
 type Tab = 'orders' | 'history' | 'connection' | 'menu' | 'calls'
 
 const PROVIDERS: [string, string][] = [['URBANPIPER', 'UrbanPiper'], ['GENERIC', 'Other integrator (standard format)']]
+/** Test servers only: a pretend integrator, so the whole flow can be tried without a real account. */
+const TEST_PROVIDER: [string, string] = ['TEST', 'Test integrator (test server only)']
+const isTestOrder = (o: AggOrder) => o.externalId.startsWith('TEST-')
 const STATUS: Record<string, [string, string]> = {
   OK: ['Connected', 'ok'], FAILED: ['Not working', 'bad'], NOT_CHECKED: ['Not tested yet', 'run'], NEW: ['Not tested yet', 'run'],
 }
@@ -72,10 +76,32 @@ function LiveOrders() {
           {b.autoAccept && <span class="badge ok">Auto-accept on</span>}
           {waiting > 0 && ctx.canEdit && <button class="btn ghost small" onClick={() => ring.setMuted(!ring.muted)}>{ring.muted ? 'Sound off' : 'Mute alarm'}</button>}
         </div>
+        {b.provider === 'TEST' && ctx.canEdit && <TestOrders reload={load.reload} />}
         <OnlineList board={b} paths={paths} canAct={ctx.canEdit} reload={load.reload} now={now} onOpen={(o) => setOpen(o.id)} />
         {open !== null && <Detail id={open} onClose={() => setOpen(null)} />}
       </div>
     )}</Loaded>
+  )
+}
+
+/** Test servers: send a pretend Zomato or Swiggy order, which rings and flows exactly like a real one. */
+function TestOrders({ reload }: { reload: () => void }) {
+  const ctx = useOutlet()
+  const a = useAction()
+  const send = (platform: 'zomato' | 'swiggy') => a.run(async () => {
+    await api.post(`${ctx.base}/online/test-order`, { platform })
+    reload()
+  }, 'Test order sent')
+  return (
+    <div class="card stack">
+      <div class="row" style={{ flexWrap: 'wrap' }}>
+        <b class="grow">Test orders</b>
+        <button class="btn ghost small" disabled={a.busy} onClick={() => void send('zomato')}>Send a Zomato test order</button>
+        <button class="btn ghost small" disabled={a.busy} onClick={() => void send('swiggy')}>Send a Swiggy test order</button>
+      </div>
+      <p class="small muted">A pretend order of 1–3 items from your menu. It rings on the counters like a real one; accept it to print the KOT. Open it to play the rider or the customer.</p>
+      <ErrorBox error={a.error} />
+    </div>
   )
 }
 
@@ -199,6 +225,7 @@ function Detail({ id, onClose }: { id: number; onClose: () => void }) {
             {o.note && <div class="small"><b>Customer note:</b> {o.note}</div>}
             {(o.customerName || o.riderName) && <div class="small muted">{o.customerName}{o.riderName ? ` · Rider ${o.riderName}` : ''}{o.riderStatus ? ` (${o.riderStatus.replace(/_/g, ' ')})` : ''}</div>}
             {o.cancelReason && <div class="small">Reason: {o.cancelReason}</div>}
+            {isTestOrder(o) && ctx.canEdit && <TestUpdates id={o.id} state={o.state} reload={load.reload} />}
 
             <h3>Timeline</h3>
             {d.events.length === 0 ? <p class="muted small">No events.</p> : (
@@ -224,6 +251,30 @@ function Detail({ id, onClose }: { id: number; onClose: () => void }) {
         )
       }}</Loaded>
     </Modal>
+  )
+}
+
+/** Test orders only: what the platform would say next. */
+function TestUpdates({ id, state, reload }: { id: number; state: string; reload: () => void }) {
+  const ctx = useOutlet()
+  const a = useAction()
+  if (['REJECTED', 'COMPLETED', 'CANCELLED', 'TIMED_OUT'].includes(state)) return null
+  const say = (s: string, done: string) => a.run(async () => {
+    await api.post(`${ctx.base}/online/orders/${id}/test-update`, { state: s })
+    reload()
+  }, done)
+  return (
+    <div class="card stack">
+      <b class="small">Test order: play the platform</b>
+      <div class="row" style={{ flexWrap: 'wrap' }}>
+        {state === 'ACCEPTED' || state === 'READY' ? <>
+          <button class="btn ghost small" disabled={a.busy} onClick={() => void say('DISPATCHED', 'Rider picked it up')}>Rider picked it up</button>
+          <button class="btn ghost small" disabled={a.busy} onClick={() => void say('COMPLETED', 'Delivered')}>Delivered</button>
+        </> : null}
+        <button class="btn ghost small" disabled={a.busy} onClick={() => void say('CANCELLED', 'Cancelled by the customer')}>Customer cancelled</button>
+      </div>
+      <ErrorBox error={a.error} />
+    </div>
   )
 }
 
@@ -253,6 +304,9 @@ function ConnectionForm({ ch, reload }: { ch: ChannelRes | null; reload: () => v
   const a = useAction()
   const t = useAction()
   const [checked, setChecked] = useState<CheckRes | null>(null)
+  const { testServer } = useServerInfo()
+  const providers = testServer ? [...PROVIDERS, TEST_PROVIDER] : PROVIDERS
+  const test = provider === 'TEST'
 
   const save = (rotate: boolean) => a.run(async () => {
     const n = (s: string) => Number.parseInt(s, 10)
@@ -261,7 +315,7 @@ function ConnectionForm({ ch, reload }: { ch: ChannelRes | null; reload: () => v
       autoAccept, autoAcceptSecs: n(autoSecs), escalateSecs: n(alertSecs), prepMinutes: n(prep), enabled, rotateWebhookToken: rotate,
     })
     setSecret('')
-    if (r.webhookToken) setToken({ url: r.webhookUrl, token: r.webhookToken })
+    if (r.webhookToken && r.provider !== 'TEST') setToken({ url: r.webhookUrl, token: r.webhookToken })
     reload()
   }, 'Saved')
 
@@ -269,14 +323,14 @@ function ConnectionForm({ ch, reload }: { ch: ChannelRes | null; reload: () => v
     if (!await confirmDialog('Make a new webhook token?', <p>The old token stops working at once. Orders will not arrive until you put the new token in your integrator account.</p>, 'Make new token')) return
     await save(true)
   }
-  const test = () => t.run(async () => { const r = await api.post<CheckRes>(`${ctx.base}/online/check`); setChecked(r); reload() })
+  const check = () => t.run(async () => { const r = await api.post<CheckRes>(`${ctx.base}/online/check`); setChecked(r); reload() })
   const [label, cls] = STATUS[ch?.status ?? 'NEW'] ?? [ch?.status ?? '', 'grey']
 
   return (
     <div class="stack" style={{ maxWidth: 720 }}>
       {ch && <div class="card">
         <div class="row"><b>Status</b><span class={'badge ' + cls}>{label}</span><span class="grow" />
-          <button class="btn ghost small" disabled={t.busy} onClick={() => void test()}>{t.busy ? 'Testing…' : 'Test connection'}</button></div>
+          <button class="btn ghost small" disabled={t.busy} onClick={() => void check()}>{t.busy ? 'Testing…' : 'Test connection'}</button></div>
         {ch.statusMsg && ch.status === 'FAILED' && <p class="small bad-text">{ch.statusMsg}</p>}
         {checked && <p class={'small ' + (checked.ok ? '' : 'bad-text')}>{checked.message}</p>}
         <ErrorBox error={t.error} />
@@ -288,7 +342,8 @@ function ConnectionForm({ ch, reload }: { ch: ChannelRes | null; reload: () => v
       <div class="card stack">
         <h3>Integrator account</h3>
         <p class="small muted">Zomato and Swiggy send orders to a POS only through an approved integrator. Use the account your restaurant holds with the integrator and copy the details from its dashboard.</p>
-        <Field label="Integrator"><Select value={provider} onValue={setProvider} options={PROVIDERS} disabled={!owner} /></Field>
+        <Field label="Integrator"><Select value={provider} onValue={setProvider} options={providers} disabled={!owner} /></Field>
+        {test ? <p class="small">No account needed. After connecting, open <b>Live orders</b> and send test orders. Nothing reaches the real Zomato or Swiggy.</p> : <>
         <Field label="Integrator address" hint="Starts with https://"><Input value={apiBase} onValue={setApiBase} placeholder="https://" disabled={!owner} maxLength={200} /></Field>
         <div class="grid2">
           <Field label="Username"><Input value={username} onValue={setUsername} disabled={!owner} maxLength={80} autoComplete="off" /></Field>
@@ -297,6 +352,7 @@ function ConnectionForm({ ch, reload }: { ch: ChannelRes | null; reload: () => v
           </Field>
         </div>
         <Field label="Store ID at the integrator" hint="The ID of this outlet (location) in the integrator's dashboard."><Input value={storeRef} onValue={setStoreRef} disabled={!owner} maxLength={80} /></Field>
+        </>}
       </div>
 
       <div class="card stack">
@@ -311,7 +367,7 @@ function ConnectionForm({ ch, reload }: { ch: ChannelRes | null; reload: () => v
         <Check checked={enabled} onChange={(v) => owner && setEnabled(v)}>Receive online orders</Check>
       </div>
 
-      {ch && <div class="card stack">
+      {ch && ch.provider !== 'TEST' && <div class="card stack">
         <h3>Webhook (orders coming in)</h3>
         <p class="small muted">Paste this address and token into your integrator account so it can send orders here.</p>
         <Field label="Webhook address"><Input value={ch.webhookUrl} onValue={() => undefined} class="mono" /></Field>

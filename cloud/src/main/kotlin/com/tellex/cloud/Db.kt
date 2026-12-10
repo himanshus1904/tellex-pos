@@ -40,21 +40,33 @@ data class CloudConfig(
     val webOrigins: Set<String> = emptySet(),
     /** Database connections this server keeps open (TELLEX_DB_POOL). Keep the total of all servers under Postgres' max_connections. */
     val dbPool: Int = 16,
+    /** A test server without SMS shows sign-in codes on screen, so only these invited numbers (and Tellex admins) may sign in. */
+    val testPhones: Set<String> = emptySet(),
 ) {
     /** Every origin that may call the API from a browser with credentials. */
     val allowedOrigins: Set<String> get() = (webOrigins + listOfNotNull(webUrl.takeIf { it.isNotBlank() })).map { it.trimEnd('/').lowercase() }.toSet()
 
     val dev get() = env == "dev" || env == "test"
+    /**
+     * A test server on the internet (TELLEX_ENV=staging): run like production (real keys, https), but with no SMS
+     * provider the sign-in code is shown on screen, the website says "Test server", and the test integrator can send
+     * pretend Zomato / Swiggy orders. Never for real restaurants.
+     */
+    val staging get() = env == "staging"
+    /** Test tools (sign-in code on screen, test integrator) are on: everywhere except production. */
+    val testServer get() = env != "prod"
 
     companion object {
         fun fromEnv(e: Map<String, String> = System.getenv()): CloudConfig {
             fun req(k: String) = e[k]?.takeIf { it.isNotBlank() } ?: error("Missing environment variable $k")
             val env = e["TELLEX_ENV"] ?: "prod"
-            // test and dev hand out sign-in codes in the answer: never on a public address
+            require(env in setOf("prod", "staging", "dev", "test")) { "TELLEX_ENV must be prod, staging, dev or test" }
+            // test and dev hand out sign-in codes in the answer and use built-in keys: never on a public address
+            // (a test server on the internet is "staging", which needs real keys)
             val public = e["TELLEX_PUBLIC_URL"].orEmpty()
-            if (env != "prod" && public.isNotBlank() && !Regex("^https?://(localhost|127\\.0\\.0\\.1)(:\\d+)?(/.*)?$").matches(public))
-                error("TELLEX_ENV=$env is only for this computer, but TELLEX_PUBLIC_URL is $public. Use TELLEX_ENV=prod on a server.")
-            val pepper = e["TELLEX_PEPPER"]?.takeIf { it.length >= 32 } ?: if (env == "prod") error("TELLEX_PEPPER must be at least 32 characters") else "dev-pepper-not-for-production-0000000000"
+            if ((env == "dev" || env == "test") && public.isNotBlank() && !Regex("^https?://(localhost|127\\.0\\.0\\.1)(:\\d+)?(/.*)?$").matches(public))
+                error("TELLEX_ENV=$env is only for this computer, but TELLEX_PUBLIC_URL is $public. Use TELLEX_ENV=prod on a server (or staging for a test server).")
+            val pepper = e["TELLEX_PEPPER"]?.takeIf { it.length >= 32 } ?: if (env == "prod" || env == "staging") error("TELLEX_PEPPER must be at least 32 characters") else "dev-pepper-not-for-production-0000000000"
             return CloudConfig(
                 dbUrl = req("TELLEX_DB_URL"), dbUser = req("TELLEX_DB_USER"), dbPassword = e["TELLEX_DB_PASSWORD"].orEmpty(),
                 port = e["PORT"]?.toIntOrNull() ?: 8080, env = env,
@@ -67,6 +79,7 @@ data class CloudConfig(
                 publicUrl = e["TELLEX_PUBLIC_URL"].orEmpty().trimEnd('/'),
                 webUrl = e["TELLEX_WEB_URL"].orEmpty().trimEnd('/'),
                 dbPool = e["TELLEX_DB_POOL"]?.toIntOrNull()?.coerceIn(4, 200) ?: 16,
+                testPhones = e["TELLEX_TEST_PHONES"].orEmpty().split(',').mapNotNull { Phone.normalize(it.trim()) }.toSet(),
                 webOrigins = e["TELLEX_WEB_ORIGINS"].orEmpty().split(',').map { it.trim().trimEnd('/') }.filter { it.startsWith("https://") || it.startsWith("http://localhost") }.toSet(),
             )
         }
@@ -107,7 +120,7 @@ class Db(cfg: CloudConfig) {
         }
     }
 
-    private val names = mapOf(1 to "init", 2 to "orders", 3 to "online", 4 to "recon", 5 to "dashboard", 6 to "ai", 7 to "tenancy", 8 to "pos", 9 to "backoffice", 10 to "print", 11 to "rewire", 12 to "online_pos", 13 to "messaging", 14 to "payouts", 15 to "drop_sync", 16 to "hardening")
+    private val names = mapOf(1 to "init", 2 to "orders", 3 to "online", 4 to "recon", 5 to "dashboard", 6 to "ai", 7 to "tenancy", 8 to "pos", 9 to "backoffice", 10 to "print", 11 to "rewire", 12 to "online_pos", 13 to "messaging", 14 to "payouts", 15 to "drop_sync", 16 to "hardening", 17 to "live_tickets")
 
     /** Runs [block] in one transaction with the row-level-security context of [scope]. */
     suspend fun <T> tx(scope: Scope, block: Tx.() -> T): T = withContext(Dispatchers.IO) {

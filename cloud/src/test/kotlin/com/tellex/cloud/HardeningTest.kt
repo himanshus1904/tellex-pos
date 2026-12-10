@@ -65,6 +65,13 @@ class HardeningTest {
         assertTrue(runCatching { CloudConfig.fromEnv(base + mapOf("TELLEX_ENV" to "test", "TELLEX_PUBLIC_URL" to "https://api.example.in")) }.isFailure)
         assertTrue(runCatching { CloudConfig.fromEnv(base + mapOf("TELLEX_ENV" to "dev", "TELLEX_PUBLIC_URL" to "https://localhost.evil.in")) }.isFailure)
         assertEquals("test", CloudConfig.fromEnv(base + mapOf("TELLEX_ENV" to "test", "TELLEX_PUBLIC_URL" to "http://localhost:8080")).env)
+        // a test server on the internet is "staging": allowed, but with real keys, and its test tools are on
+        val pepper = mapOf("TELLEX_PEPPER" to "p".repeat(40), "TELLEX_PUBLIC_URL" to "https://tellex-api.example.app")
+        assertTrue(runCatching { CloudConfig.fromEnv(base + mapOf("TELLEX_ENV" to "staging", "TELLEX_PUBLIC_URL" to "https://tellex-api.example.app")) }.isFailure)
+        val staging = CloudConfig.fromEnv(base + pepper + mapOf("TELLEX_ENV" to "staging"))
+        assertTrue(staging.staging && staging.testServer && !staging.dev)
+        assertFalse(CloudConfig.fromEnv(base + pepper).testServer)
+        assertTrue("a typo is not quietly production or test", runCatching { CloudConfig.fromEnv(base + pepper + mapOf("TELLEX_ENV" to "stage")) }.isFailure)
     }
 
     @Test fun aDeviceKeepsOnlyItsNewestLiveSockets() {

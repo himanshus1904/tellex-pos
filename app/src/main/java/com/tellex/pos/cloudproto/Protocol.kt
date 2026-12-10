@@ -51,6 +51,8 @@ import kotlinx.serialization.Serializable
 @Serializable class OnlineBoard(
     val connected: Boolean, val enabled: Boolean = false, val autoAccept: Boolean = false, val prepMinutes: Int = 20,
     val storeOpen: Map<String, Boolean> = emptyMap(), val status: String = "", val statusMsg: String = "", val orders: List<AggOrderDto> = emptyList(),
+    /** The integrator in use ("TEST" on a test server sends pretend orders). */
+    val provider: String = "",
 )
 @Serializable class AggEventDto(val at: Long, val kind: String, val actor: String = "", val details: String = "")
 /** A call to the integrator (accept, ready, store on/off, menu…) and how it went. */

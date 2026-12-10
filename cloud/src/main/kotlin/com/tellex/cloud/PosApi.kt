@@ -265,6 +265,30 @@ fun Route.posApi(app: CloudApp, limited: suspend ApplicationCall.(suspend () -> 
 
     // ================================================================ live pings (devices and website)
 
+    /** Who may listen: a website member for ?outlet=<id> (sign-in cookie), else a registered device. */
+    suspend fun ApplicationCall.liveListener(ip: String): LiveHub.Session {
+        val outlet = request.queryParameters["outlet"]
+        return if (outlet != null) {
+            val me = app.auth.me(this)
+            val w = Who.webReader(app.db, app.tenancy, me, runCatching { UUID.fromString(outlet) }.getOrNull() ?: throw bad("Invalid id."), ip)
+            LiveHub.Session(w.outletId, null, me.id)
+        } else app.devices.device(this, ip).let { LiveHub.Session(it.outletId, it.id, null) }
+    }
+
+    // A website on another address than the API (no shared domain yet) cannot send its cookie on the live connection:
+    // it gets a one-use, 30-second pass here, through its own address, and opens the connection with ?ticket=.
+    post("/v1/live/ticket") {
+        call.limited {
+            val l = call.liveListener(call.ip())
+            val ticket = Secrets.token(24)
+            app.db.tx(Scope.SYSTEM) {
+                update("INSERT INTO live_tickets(hash, outlet_id, device_id, account_id, expires_at) VALUES (?, ?, ?, ?, now() + interval '30 seconds')",
+                    Secrets.sha256("live:$ticket"), l.outletId, l.deviceId, l.accountId)
+            }
+            LiveTicketRes(ticket).toJson()
+        }
+    }
+
     webSocket("/v1/live") {
         val ip = call.ip(app.trustProxy)
         val origin = call.request.header("Origin")?.trimEnd('/')?.lowercase()
@@ -272,12 +296,19 @@ fun Route.posApi(app: CloudApp, limited: suspend ApplicationCall.(suspend () -> 
             close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "origin")); return@webSocket
         }
         val session = runCatching {
-            val outlet = call.request.queryParameters["outlet"]
-            if (outlet != null) {
-                val me = app.auth.me(call)
-                val w = Who.webReader(app.db, app.tenancy, me, runCatching { UUID.fromString(outlet) }.getOrNull() ?: throw bad("Invalid id."), ip)
-                LiveHub.Session(w.outletId, null, me.id)
-            } else app.devices.device(call, ip).let { LiveHub.Session(it.outletId, it.id, null) }
+            val ticket = call.request.queryParameters["ticket"]
+            if (ticket != null) {
+                if (ticket.length !in 20..64) throw unauth("Bad pass.")
+                // used once; the device or the sign-in must still be valid when the pass is used
+                app.db.tx(Scope.SYSTEM) {
+                    one("""DELETE FROM live_tickets t WHERE hash = ? AND expires_at > now()
+                             AND (t.device_id IS NULL OR EXISTS (SELECT 1 FROM devices d WHERE d.id = t.device_id AND d.revoked_at IS NULL))
+                             AND (t.account_id IS NULL OR EXISTS (SELECT 1 FROM sessions s WHERE s.account_id = t.account_id AND NOT s.revoked AND s.expires_at > now()))
+                           RETURNING outlet_id, device_id, account_id""", Secrets.sha256("live:$ticket")) {
+                        LiveHub.Session(it.getObject(1) as UUID, it.getObject(2) as UUID?, it.getObject(3) as UUID?)
+                    }
+                } ?: throw unauth("Bad pass.")
+            } else call.liveListener(ip)
         }.getOrElse { close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "unauthorized")); return@webSocket }
         app.live.add(session)
         try {
@@ -391,6 +422,9 @@ fun Route.posApi(app: CloudApp, limited: suspend ApplicationCall.(suspend () -> 
     post("/v1/outlets/{id}/online/check") { call.limited { app.online.check(call.web()).toJson() } }
     post("/v1/outlets/{id}/online/store") { call.limited { app.online.toggleStore(call.web(), call.receiveJson<StoreToggleReq>(4096)) } }
     post("/v1/outlets/{id}/online/menu-push") { call.limited { IdCount(app.online.pushMenu(call.web())).toJson() } }
+    // test servers only (404 in production): pretend orders from the Test integrator
+    post("/v1/outlets/{id}/online/test-order") { call.limited { TestOrderRes(app.online.testOrder(call.web(), call.receiveJson<TestOrderReq>(1024).platform)).toJson() } }
+    post("/v1/outlets/{id}/online/orders/{aid}/test-update") { call.limited { app.online.testUpdate(call.web(), call.aggId(), call.receiveJson<TestUpdateReq>(1024).state) } }
     get("/v1/outlets/{id}/online/calls") { call.limited { app.online.calls(call.webRead()).toJson() } }
     post("/v1/outlets/{id}/online/calls/{cid}/retry") {
         call.limited { app.online.retryCall(call.web(), call.parameters["cid"]?.toLongOrNull() ?: throw notFound()) }
@@ -532,3 +566,8 @@ class PosServices(db: Db, devices: Devices, messages: Messages? = null, publicUr
     val settlements = com.tellex.cloud.pos.Settlements(db, devices)
 }
 
+
+@Serializable class LiveTicketRes(val ticket: String)
+@Serializable class TestOrderReq(val platform: String)
+@Serializable class TestUpdateReq(val state: String)
+@Serializable class TestOrderRes(val id: Long)

@@ -189,7 +189,7 @@ class Settlements(private val db: Db, private val devices: Devices) {
 
     private fun Tx.bills(outlet: UUID, platform: String, from: LocalDate, to: LocalDate, zone: ZoneId): List<Bill> =
         query("""SELECT id, bill_label, created_at, status, platform_ref, items_gross, discount, charges, cgst + sgst + igst AS tax, total FROM bills
-                 WHERE outlet_id = ? AND order_type = ? AND status IN ('PAID', 'VOID') AND created_at >= ? AND created_at < ?
+                 WHERE outlet_id = ? AND order_type = ? AND platform_ref NOT LIKE 'TEST-%' AND status IN ('PAID', 'VOID') AND created_at >= ? AND created_at < ?
                  ORDER BY created_at LIMIT $MAX_ORDERS""",
             outlet, platform, from.atStartOfDay(zone).toInstant(), to.plusDays(1).atStartOfDay(zone).toInstant()) { r ->
             val at = r.getTimestamp("created_at").toInstant()

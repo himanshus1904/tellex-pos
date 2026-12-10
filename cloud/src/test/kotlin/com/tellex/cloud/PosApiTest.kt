@@ -225,6 +225,31 @@ class PosApiTest {
         } finally { bg.cancel() }
     }
 
+    @Test fun aWebsiteOnAnotherAddressJoinsLiveWithAOneUsePass() = run { app ->
+        val signup = client.post("/v1/signup") { bearer(login(owner)); jsonBody("""{"businessName":"Spice Route","city":"Pune","ownerName":"Asha"}""") }.obj()
+        val o = signup["outlets"]!!.jsonArray[0].jsonObject.s("id")
+        val counter = device(o, "COUNTER")
+        suspend fun pass(req: HttpRequestBuilder.() -> Unit, q: String = "") = client.post("/v1/live/ticket$q") { req() }
+        assertEquals(HttpStatusCode.Unauthorized, pass({ header("X-Tellex", "1") }, "?outlet=$o").status)
+        val stranger = login("9876500077"); val me = login(owner)
+        assertEquals("another business's outlet", HttpStatusCode.NotFound, pass({ bearer(stranger) }, "?outlet=$o").status)
+        val web = pass({ bearer(me) }, "?outlet=$o").obj().s("ticket")
+        val ws = createClient { install(WebSockets) }
+        ws.webSocket("/v1/live?ticket=$web") {
+            assertTrue((incoming.receive() as Frame.Text).readText().contains("hello"))
+            assertEquals(1, app.live.connected(UUID.fromString(o)))
+        }
+        ws.webSocket("/v1/live?ticket=$web") { assertTrue("a pass works once", incoming.receiveCatching().getOrNull() == null) }
+
+        val old = pass({ dev(counter.token) }).obj().s("ticket")
+        app.db.tx(Scope.SYSTEM) { update("UPDATE live_tickets SET expires_at = now() - interval '1 second'") }
+        ws.webSocket("/v1/live?ticket=$old") { assertTrue("an old pass is refused", incoming.receiveCatching().getOrNull() == null) }
+        val dev = pass({ dev(counter.token) }).obj().s("ticket")
+        app.db.tx(Scope.SYSTEM) { update("UPDATE devices SET revoked_at = now() WHERE id = ?::uuid", counter.id) }
+        ws.webSocket("/v1/live?ticket=$dev") { assertTrue("a removed device's pass is refused", incoming.receiveCatching().getOrNull() == null) }
+        ws.webSocket("/v1/live?ticket=" + "x".repeat(32)) { assertTrue(incoming.receiveCatching().getOrNull() == null) }
+    }
+
     @Test fun severalDevicesCanBeSetUpTogether() = run { _ ->
         val o = client.post("/v1/signup") { bearer(login(owner)); jsonBody("""{"businessName":"Spice Route","city":"Pune","ownerName":"Asha"}""") }.obj()["outlets"]!!.jsonArray[0].jsonObject.s("id")
         val codes = (1..6).map { web("/v1/outlets/$o/device-codes", """{"kind":"WAITER"}""").s("code") }

@@ -100,7 +100,7 @@ class Recon(private val db: Db, private val settlements: Settlements) {
             from.minusDays(3).atStartOfDay(zone).toInstant() to to.plusDays(4).atStartOfDay(zone).toInstant()
         else Instant.now().minus(Duration.ofDays(120)) to Instant.now().plus(Duration.ofDays(1))
         val bills = query("""SELECT id, bill_label, created_at, status, platform_ref, items_gross, discount, charges, cgst + sgst + igst AS tax, total FROM bills
-                             WHERE outlet_id = ? AND order_type = ? AND created_at >= ? AND created_at < ? LIMIT 100000""", outlet, platform, fromAt, toAt) { r ->
+                             WHERE outlet_id = ? AND order_type = ? AND platform_ref NOT LIKE 'TEST-%' AND created_at >= ? AND created_at < ? LIMIT 100000""", outlet, platform, fromAt, toAt) { r ->
             PosBill(r.getString("id"), r.getString("bill_label"), r.getTimestamp("created_at").toInstant().atZone(zone).toLocalDate(), r.getString("status"),
                 r.getString("platform_ref"), r.getLong("items_gross"), r.getLong("discount"), r.getLong("charges"), r.getLong("tax"), r.getLong("total"))
         }

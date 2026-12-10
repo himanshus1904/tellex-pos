@@ -125,6 +125,16 @@ class CloudTest {
         val r = client.post("/v1/auth/otp") { jsonBody("""{"phone":"9876500000"}""") }
         assertEquals(HttpStatusCode.TooManyRequests, r.status); assertTrue(r.bodyAsText().contains("tomorrow"))
         assertEquals("yesterday's codes do not count", HttpStatusCode.OK, client.post("/v1/auth/otp") { jsonBody("""{"phone":"9876511111"}""") }.status)
+        // a test server without an SMS provider shows the code on screen and says it is a test server; production never does
+        // ...but only for invited numbers, and it will not start without a guest list
+        assertTrue(runCatching { Auth(app.db, cfg().copy(env = "staging")) }.isFailure)
+        val staging = Auth(app.db, cfg().copy(env = "staging", testPhones = setOf("9876522222")))
+        assertTrue(staging.codeOnScreen)
+        assertEquals(6, staging.requestOtp("98765 22222", "1.2.3.4").testCode?.length)
+        assertEquals("an admin", 6, staging.requestOtp("9000000001", "1.2.3.4").testCode?.length)
+        val e = runCatching { staging.requestOtp("9876533333", "1.2.3.4") }.exceptionOrNull()
+        assertTrue("$e", e is ApiError && e.code == "NOT_INVITED")
+        assertEquals("""{"testServer":true,"codeOnScreen":true}""", client.get("/v1/server").bodyAsText())
     }
 
     @Test fun portalCookieWritesNeedTheSafetyHeader() = run {

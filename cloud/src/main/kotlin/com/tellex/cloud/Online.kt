@@ -218,6 +218,17 @@ class GenericAdapter : Adapter {
     override suspend fun check(t: HttpTransport, ch: Channel): String? = send(t, HttpMethod.GET, ch.apiBase.trimEnd('/') + "/ping", auth(ch), null).first
 }
 
+/**
+ * Test servers only (TELLEX_ENV=staging/dev): a pretend integrator for trying the whole flow without a real account.
+ * Orders come from the website's "Send test order" button; every call back to the "platform" succeeds at once.
+ */
+class TestAdapter : Adapter {
+    private val generic = GenericAdapter()
+    override fun parse(body: JsonObject): Inbound = generic.parse(body)
+    override suspend fun call(t: HttpTransport, ch: Channel, action: String, integratorId: String, payload: JsonObject): Pair<String?, Boolean> = null to false
+    override suspend fun check(t: HttpTransport, ch: Channel): String? = null
+}
+
 /** Our catalogue (see [Online.catalogue]) in UrbanPiper's inventory shape. To be verified against their sandbox. */
 private fun upCatalogue(c: JsonObject): JsonObject = buildJsonObject {
     put("flush_items", false)
@@ -274,10 +285,16 @@ class Online(
     private val log = LoggerFactory.getLogger("online")
     private val box = SecretBoxServer(cfg)
     var transport: HttpTransport = SafeHttpTransport()
-    private val adapters = mapOf("URBANPIPER" to UrbanPiperAdapter(), "GENERIC" to GenericAdapter())
+    private val adapters: Map<String, Adapter> = buildMap {
+        put("URBANPIPER", UrbanPiperAdapter()); put("GENERIC", GenericAdapter())
+        if (cfg.testServer) put(TEST, TestAdapter())
+    }
 
     companion object {
         const val ADDON = "ONLINE"
+        /** The pretend integrator of test servers, and the mark on its orders' ids (kept out of payout checks). */
+        const val TEST = "TEST"
+        const val TEST_PREFIX = "TEST-"
         val PLATFORMS = listOf("ZOMATO", "SWIGGY")
         val STATES = setOf("NEW", "ACCEPTED", "REJECTED", "READY", "DISPATCHED", "COMPLETED", "CANCELLED", "TIMED_OUT")
         private val FINAL = setOf("REJECTED", "COMPLETED", "CANCELLED", "TIMED_OUT")
@@ -335,18 +352,19 @@ class Online(
     suspend fun saveChannel(who: Who.OnWeb, r: ChannelReq): ChannelRes {
         if (who.role != "OWNER") throw denied("Only the owner can connect Zomato / Swiggy.")
         if (r.provider !in adapters.keys) throw bad("Choose the integrator.")
-        val base = r.apiBase.trim().trimEnd('/')
+        val test = r.provider == TEST
+        val base = if (test) "https://test.invalid" else r.apiBase.trim().trimEnd('/')
         if (base.isEmpty()) throw bad("Enter the integrator's address.")
         if (!base.startsWith("https://") && !cfg.dev) throw bad("The integrator address must start with https://")
         if (base.length > 200 || runCatching { java.net.URI(base).host }.getOrNull().isNullOrBlank()) throw bad("Check the integrator address.")
-        if (r.storeRef.isBlank()) throw bad("Enter this outlet's store ID at the integrator.")
+        if (r.storeRef.isBlank() && !test) throw bad("Enter this outlet's store ID at the integrator.")
         if (r.autoAcceptSecs !in 15..600 || r.escalateSecs !in 10..600 || r.prepMinutes !in 5..120) throw bad("Check the times: auto-accept 15–600 s, alert 10–600 s, preparation 5–120 min.")
         val outlet = who.outletId
         val token = Secrets.token(24)
         return db.tx(who.scope) {
             if (!addonOn(outlet)) throw addonRequired()
             val exists = long("SELECT COUNT(*) FROM outlet_channels WHERE outlet_id = ?", outlet) > 0
-            if (!exists && r.secret.isNullOrBlank()) throw bad("Enter the integrator key.")
+            if (!exists && r.secret.isNullOrBlank() && !test) throw bad("Enter the integrator key.")
             val newToken = !exists || r.rotateWebhookToken
             update("""INSERT INTO outlet_channels(outlet_id, provider, api_base, username, secret_enc, store_ref, hook_token_hash, auto_accept, auto_accept_secs, escalate_secs, prep_minutes, enabled)
                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -403,37 +421,93 @@ class Online(
         if (!row.third) throw addonRequired()
         val raw = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull() ?: throw bad("Not JSON.")
         return when (val m = runCatching { adapter.parse(raw) }.getOrElse { throw bad("Unreadable order.") }) {
-            is Inbound.NewOrder -> db.tx(Scope(outletId = outlet)) {
-                val o = m.order
-                if (o.externalId.isBlank() || o.externalId.length > 80 || o.items.isEmpty()) throw bad("Order without id or items.")
-                val acceptBy = o.acceptBy?.let { Instant.ofEpochMilli(it) }?.takeIf { it.isAfter(Instant.now()) && it.isBefore(Instant.now().plusSeconds(3600)) }
-                    ?: Instant.now().plusSeconds(5 * 60)
-                val id = one("""INSERT INTO agg_orders(outlet_id, platform, external_id, integrator_id, state, order_json, raw, accept_by)
-                                VALUES (?, ?, ?, ?, 'NEW', ?, ?, ?) ON CONFLICT (outlet_id, platform, external_id) DO NOTHING RETURNING id""",
-                    outlet, o.platform, o.externalId, m.integratorId.take(80), Tx.Json(json.encodeToString(AggOrderDto.serializer(), o)), Tx.Json(raw.toString()), acceptBy) { it.getLong(1) }
-                if (id != null) {
-                    event(outlet, id, "RECEIVED", platformName(o.platform), "${o.externalId.take(40)} total=${o.total} items=${o.items.sumOf { it.qty }}")
-                    notify(outlet, "online")
-                }
-                200
-            }
-            is Inbound.Update -> {
-                val aggId = db.tx(Scope(outletId = outlet)) {
-                    val r = one("SELECT id, state, platform FROM agg_orders WHERE outlet_id = ? AND ((integrator_id <> '' AND integrator_id = ?) OR (platform = ? AND external_id = ?)) ORDER BY id LIMIT 1 FOR UPDATE",
-                        outlet, m.integratorId, m.platform, m.externalId) { Triple(it.getLong(1), it.getString(2), it.getString(3)) } ?: return@tx null
-                    val newState = m.state?.takeIf { it in STATES && r.second !in FINAL && it != r.second }
-                    update("""UPDATE agg_orders SET state = COALESCE(?, state),
-                                order_json = order_json || jsonb_build_object('riderName', ?::text, 'riderPhone', ?::text, 'riderStatus', ?::text, 'cancelReason', ?::text),
-                                updated_at = now() WHERE id = ?""", newState, m.riderName.take(60), m.riderPhone.take(20), m.riderStatus.take(30), m.reason.take(200), r.first)
-                    event(outlet, r.first, "UPDATE_" + (newState ?: "INFO"), platformName(r.third), "${m.riderStatus} ${m.reason}".trim())
-                    notify(outlet, "online")
-                    r.first.takeIf { newState != null }
-                }
-                if (aggId != null) followUp(outlet, aggId)
-                200
-            }
+            is Inbound.NewOrder -> { ingestNew(outlet, m, raw); 200 }
+            is Inbound.Update -> { ingestUpdate(outlet, m); 200 }
             Inbound.Ignore -> 200
         }
+    }
+
+    /** Saves a new order (a repeat of one already saved is ignored) and rings the counters. Returns its id when new. */
+    private suspend fun ingestNew(outlet: UUID, m: Inbound.NewOrder, raw: JsonObject): Long? = db.tx(Scope(outletId = outlet)) {
+        val o = m.order
+        if (o.externalId.isBlank() || o.externalId.length > 80 || o.items.isEmpty()) throw bad("Order without id or items.")
+        val acceptBy = o.acceptBy?.let { Instant.ofEpochMilli(it) }?.takeIf { it.isAfter(Instant.now()) && it.isBefore(Instant.now().plusSeconds(3600)) }
+            ?: Instant.now().plusSeconds(5 * 60)
+        val id = one("""INSERT INTO agg_orders(outlet_id, platform, external_id, integrator_id, state, order_json, raw, accept_by)
+                        VALUES (?, ?, ?, ?, 'NEW', ?, ?, ?) ON CONFLICT (outlet_id, platform, external_id) DO NOTHING RETURNING id""",
+            outlet, o.platform, o.externalId, m.integratorId.take(80), Tx.Json(json.encodeToString(AggOrderDto.serializer(), o)), Tx.Json(raw.toString()), acceptBy) { it.getLong(1) }
+        if (id != null) {
+            event(outlet, id, "RECEIVED", platformName(o.platform), "${o.externalId.take(40)} total=${o.total} items=${o.items.sumOf { it.qty }}")
+            notify(outlet, "online")
+        }
+        id
+    }
+
+    /** The platform's news about an order (cancelled, rider, delivered), then the POS order is brought in line. */
+    private suspend fun ingestUpdate(outlet: UUID, m: Inbound.Update) {
+        val aggId = db.tx(Scope(outletId = outlet)) {
+            val r = one("SELECT id, state, platform FROM agg_orders WHERE outlet_id = ? AND ((integrator_id <> '' AND integrator_id = ?) OR (platform = ? AND external_id = ?)) ORDER BY id LIMIT 1 FOR UPDATE",
+                outlet, m.integratorId, m.platform, m.externalId) { Triple(it.getLong(1), it.getString(2), it.getString(3)) } ?: return@tx null
+            val newState = m.state?.takeIf { it in STATES && r.second !in FINAL && it != r.second }
+            update("""UPDATE agg_orders SET state = COALESCE(?, state),
+                        order_json = order_json || jsonb_build_object('riderName', ?::text, 'riderPhone', ?::text, 'riderStatus', ?::text, 'cancelReason', ?::text),
+                        updated_at = now() WHERE id = ?""", newState, m.riderName.take(60), m.riderPhone.take(20), m.riderStatus.take(30), m.reason.take(200), r.first)
+            event(outlet, r.first, "UPDATE_" + (newState ?: "INFO"), platformName(r.third), "${m.riderStatus} ${m.reason}".trim())
+            notify(outlet, "online")
+            r.first.takeIf { newState != null }
+        }
+        if (aggId != null) followUp(outlet, aggId)
+    }
+
+    // ---------------------------------------------------------------- test servers: pretend orders
+
+    private suspend fun testChannel(who: Who.OnWeb) {
+        if (!cfg.testServer) throw notFound()
+        if (!who.has(Perm.MANAGE_MASTERS)) throw denied("Only an owner or manager can send test orders.")
+        if (!db.allow("aggtest:${who.outletId}", 30, 60)) throw ApiError(io.ktor.http.HttpStatusCode.TooManyRequests, "TOO_MANY", "Too many test orders. Please wait a minute.")
+        val ok = db.tx(who.scope) {
+            if (!addonOn(who.outletId)) throw addonRequired()
+            one("SELECT provider = ? AND enabled FROM outlet_channels WHERE outlet_id = ?", TEST, who.outletId) { it.getBoolean(1) } == true
+        }
+        if (!ok) throw bad("Connect the Test integrator first (Zomato / Swiggy setup), and keep it switched on.")
+    }
+
+    /**
+     * A pretend Zomato or Swiggy order of 1–3 items from this outlet's menu at that platform's prices, saved exactly as
+     * a real one: the counters ring, and accepting it makes the POS order and KOT.
+     */
+    suspend fun testOrder(who: Who.OnWeb, platform: String): Long {
+        val p = platform.uppercase().takeIf { it in PLATFORMS } ?: throw bad("Choose Zomato or Swiggy.")
+        testChannel(who)
+        val menu = db.tx(who.scope) { catalogue(who.outletId, businessOf(who.outletId), p) }
+        val rnd = java.security.SecureRandom()
+        val pick = (menu["items"] as JsonArray).map { it as JsonObject }
+            .filter { it["available"].str() == "true" && it["price"].str().toLongOrNull()?.let { v -> v > 0 } == true }
+            .shuffled(rnd).take(1 + rnd.nextInt(3))
+        if (pick.isEmpty()) throw bad("Add a few items with a price to the menu first.")
+        val items = pick.map { AggItem(it["ref"].str(), it["name"].str(), 1 + rnd.nextInt(2), it["price"].str().toLong()) }
+        val subtotal = items.sumOf { it.unitPrice * it.qty }
+        val packaging = 2_000L
+        val taxes = (subtotal + packaging) * 5 / 100
+        val ext = TEST_PREFIX + (100_000 + rnd.nextInt(900_000))
+        val o = AggOrderDto(0, p, ext, "NEW", customerName = "Test customer", address = "Test address (not a real order)", note = "Test order",
+            items = items, subtotal = subtotal, packaging = packaging, taxes = taxes, total = subtotal + packaging + taxes, paymentMode = "PREPAID",
+            acceptBy = System.currentTimeMillis() + 5 * 60_000)
+        val raw = buildJsonObject { put("test", true); put("order", json.encodeToJsonElement(AggOrderDto.serializer(), o)) }
+        return ingestNew(who.outletId, Inbound.NewOrder(o, ext), raw) ?: throw bad("Please try again.")
+    }
+
+    /** What the platform would say next about a test order: rider picked it up, delivered, or the customer cancelled. */
+    suspend fun testUpdate(who: Who.OnWeb, aggId: Long, state: String) {
+        if (state !in setOf("DISPATCHED", "COMPLETED", "CANCELLED")) throw bad("Choose picked up, delivered or cancelled.")
+        testChannel(who)
+        val (platform, ext) = db.tx(who.scope) {
+            one("SELECT platform, external_id FROM agg_orders WHERE id = ? AND outlet_id = ?", aggId, who.outletId) { it.getString(1) to it.getString(2) }
+        } ?: throw notFound()
+        if (!ext.startsWith(TEST_PREFIX)) throw bad("Only test orders can be changed this way.")
+        ingestUpdate(who.outletId, Inbound.Update(platform, ext, ext, state, riderName = if (state == "CANCELLED") "" else "Test rider",
+            riderStatus = when (state) { "DISPATCHED" -> "picked up"; "COMPLETED" -> "delivered"; else -> "" },
+            reason = if (state == "CANCELLED") "Cancelled by the customer (test)" else ""))
     }
 
     /**
@@ -506,7 +580,7 @@ class Online(
         if (who is Who.OnDevice) orders.filter { it.state == "NEW" }.forEach { o ->
             if (update("UPDATE agg_orders SET device_got_at = now() WHERE id = ? AND device_got_at IS NULL", o.id) > 0) event(outlet, o.id, "SEEN", who.name)
         }
-        OnlineBoard(true, ch.enabled, ch.autoAccept, ch.prepMinutes, ch.storeOpen, ch.status, ch.statusMsg, orders)
+        OnlineBoard(true, ch.enabled, ch.autoAccept, ch.prepMinutes, ch.storeOpen, ch.status, ch.statusMsg, orders, provider = ch.provider)
     }
 
     /**

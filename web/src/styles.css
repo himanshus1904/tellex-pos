@@ -315,3 +315,10 @@ pre.raw { max-height: 320px; overflow: auto; background: #F5F7FB; border-radius:
 .nowrap { white-space: nowrap; }
 label.btn { display: inline-flex; align-items: center; cursor: pointer; }
 .btn.disabled { opacity: .55; pointer-events: none; }
+
+/* test servers only: a small label that stays out of the way of every screen */
+.test-server {
+  position: fixed; left: 8px; bottom: 8px; z-index: 9999; pointer-events: none;
+  background: #b45309; color: #fff; font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 6px; opacity: 0.9;
+}
+@media print { .test-server { display: none; } }

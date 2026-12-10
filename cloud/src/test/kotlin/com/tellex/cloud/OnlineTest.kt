@@ -282,6 +282,38 @@ class OnlineTest {
 
     // ------------------------------------------------------------------ the watcher
 
+    @Test fun aTestServerSendsPretendOrdersThroughTheWholeFlow() = run { app ->
+        val s = shop()
+        hook(s, order("Z-REAL")); val real = aggId(app, "Z-REAL")
+        val notYet = client.post("/v1/outlets/${s.outlet}/online/test-order") { bearer(login(OWNER)); jsonBody("""{"platform":"zomato"}""") }
+        assertEquals(HttpStatusCode.BadRequest, notYet.status); assertTrue(notYet.bodyAsText().contains("Test integrator"))
+        // the Test integrator needs no address, key or store id
+        web("/v1/outlets/${s.outlet}/online/channel", """{"provider":"TEST","autoAccept":false}""")
+        assertEquals("true", client.post("/v1/outlets/${s.outlet}/online/check") { bearer(login(OWNER)); jsonBody("{}") }.obj().s("ok"))
+
+        val id = web("/v1/outlets/${s.outlet}/online/test-order", """{"platform":"zomato"}""").s("id").toLong()
+        val o = client.get("/v1/pos/online") { dev(s.counter.token, s.cashier) }.obj()["orders"]!!.jsonArray.map { it.jsonObject }.first { it.s("id").toLong() == id }
+        assertEquals("NEW", o.s("state")); assertEquals("ZOMATO", o.s("platform")); assertTrue(o.s("externalId").startsWith("TEST-"))
+        assertEquals("ACCEPTED", act(s.counter, s.cashier, id, """{"action":"ACCEPT"}""").obj().s("state"))
+        assertTrue(sql(app, "SELECT count(*) FROM kots k JOIN orders o ON o.id = k.order_id WHERE o.agg_order_id = ?", id) { it.getLong(1) }!! >= 1)
+        app.online.drainOutbox()
+        assertEquals("the pretend platform answers at once", "DONE", sql(app, "SELECT status FROM agg_outbox WHERE action = 'ACCEPT' ORDER BY id DESC LIMIT 1") { it.getString(1) })
+        // the rider picks it up: billed as paid online, like a real one
+        assertEquals(HttpStatusCode.OK, client.post("/v1/outlets/${s.outlet}/online/orders/$id/test-update") { bearer(login(OWNER)); jsonBody("""{"state":"DISPATCHED"}""") }.status)
+        assertEquals("PAID", sql(app, "SELECT b.status FROM bills b JOIN orders o ON o.bill_id = b.id WHERE o.agg_order_id = ?", id) { it.getString(1) })
+
+        // a customer cancels another one while it cooks
+        val id2 = web("/v1/outlets/${s.outlet}/online/test-order", """{"platform":"swiggy"}""").s("id").toLong()
+        act(s.counter, s.cashier, id2, """{"action":"ACCEPT"}""")
+        client.post("/v1/outlets/${s.outlet}/online/orders/$id2/test-update") { bearer(login(OWNER)); jsonBody("""{"state":"CANCELLED"}""") }
+        assertEquals("CANCELLED", sql(app, "SELECT status FROM orders WHERE agg_order_id = ?", id2) { it.getString(1) })
+
+        // real orders cannot be changed this way, and test bills stay out of payout checks
+        assertEquals(HttpStatusCode.BadRequest, client.post("/v1/outlets/${s.outlet}/online/orders/$real/test-update") { bearer(login(OWNER)); jsonBody("""{"state":"COMPLETED"}""") }.status)
+        assertEquals(0L, sql(app, "SELECT count(*) FROM bills WHERE outlet_id = ?::uuid AND order_type = 'ZOMATO' AND platform_ref NOT LIKE 'TEST-%'", s.outlet) { it.getLong(1) })
+        assertEquals(HttpStatusCode.BadRequest, client.post("/v1/outlets/${s.outlet}/online/test-order") { bearer(login(OWNER)); jsonBody("""{"platform":"ubereats"}""") }.status)
+    }
+
     @Test fun autoAcceptAlertsAndTimeouts() = run { app ->
         val s = shop(autoAccept = true)
         hook(s, order("Z-40"))

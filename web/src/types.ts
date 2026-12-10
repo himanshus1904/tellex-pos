@@ -225,7 +225,7 @@ export interface AggOrder {
 }
 export interface OnlineBoard {
   connected: boolean; enabled: boolean; autoAccept: boolean; prepMinutes: number; storeOpen: Record<string, boolean>
-  status: string; statusMsg: string; orders: AggOrder[]
+  status: string; statusMsg: string; orders: AggOrder[]; provider?: string
 }
 export interface ChannelRes {
   provider: string; apiBase: string; username: string; hasSecret: boolean; storeRef: string; autoAccept: boolean

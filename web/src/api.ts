@@ -5,9 +5,16 @@ const BASE = ((import.meta.env.VITE_API_URL as string | undefined) ?? '').replac
 
 export const apiBase = BASE
 
+/**
+ * Where the live connection goes when it is not where the API calls go: a website without its own domain reaches the
+ * API through its own address (so the sign-in cookie works), but live updates go straight to the API, with a one-use
+ * pass (see live.ts). Empty when the website and API share a domain.
+ */
+export const liveBase = ((import.meta.env.VITE_LIVE_URL as string | undefined) ?? '').replace(/\/+$/, '')
+
 /** WebSocket address of the API (same host as the API, ws/wss to match). */
 export function wsUrl(path: string): string {
-  const base = BASE || window.location.origin
+  const base = liveBase || BASE || window.location.origin
   return base.replace(/^http/, 'ws') + path
 }
 

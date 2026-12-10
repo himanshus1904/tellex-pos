@@ -3,7 +3,7 @@
 // pings sent while disconnected are lost.
 
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { wsUrl } from './api'
+import { api, liveBase, wsUrl } from './api'
 
 type Listener = { topics: Set<string> | null; fn: () => void }
 
@@ -24,7 +24,7 @@ class LiveSocket {
   start() {
     if (!this.stopped) return
     this.stopped = false
-    this.connect()
+    void this.connect()
     document.addEventListener('visibilitychange', this.onVisible)
     window.addEventListener('online', this.onVisible)
   }
@@ -45,7 +45,7 @@ class LiveSocket {
     if (document.visibilityState === 'visible' && !this.up && !this.stopped) {
       window.clearTimeout(this.timer)
       this.backoff = 1000
-      this.connect()
+      void this.connect()
     }
   }
 
@@ -55,11 +55,27 @@ class LiveSocket {
     this.statusListeners.forEach((f) => f(up))
   }
 
-  private connect() {
+  private attempt = 0
+
+  /** The address to open: with a one-use pass when the live connection goes to another address than the API calls. */
+  private async address(): Promise<string> {
+    if (!liveBase) return wsUrl(this.path)
+    const [path, query = ''] = this.path.split('?')
+    const r = await api.post<{ ticket: string }>(`${path}/ticket${query ? '?' + query : ''}`, {}, { quietAuth: true })
+    return wsUrl(`${path}?ticket=${encodeURIComponent(r.ticket)}`)
+  }
+
+  private async connect() {
     if (this.stopped) return
     this.ws?.close()
+    this.ws = null
+    const mine = ++this.attempt
+    let url: string
+    try { url = await this.address() } catch { if (mine === this.attempt) this.retry(); return }
+    // stopped, or a newer attempt started, while the pass was on its way
+    if (this.stopped || mine !== this.attempt) return
     let ws: WebSocket
-    try { ws = new WebSocket(wsUrl(this.path)) } catch { this.retry(); return }
+    try { ws = new WebSocket(url) } catch { this.retry(); return }
     this.ws = ws
     ws.onmessage = (e) => {
       let m: { t?: string; now?: number; topics?: string[] }
@@ -95,7 +111,7 @@ class LiveSocket {
     window.clearTimeout(this.timer)
     const wait = this.backoff + Math.floor(Math.random() * 500)
     this.backoff = Math.min(this.backoff * 2, 30_000)
-    this.timer = window.setTimeout(() => this.connect(), wait)
+    this.timer = window.setTimeout(() => { void this.connect() }, wait)
   }
 
   on(topics: string[] | null, fn: () => void): () => void {

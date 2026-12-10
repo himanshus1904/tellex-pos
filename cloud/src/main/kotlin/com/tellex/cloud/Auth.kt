@@ -35,8 +35,14 @@ class Auth(private val db: Db, private val cfg: CloudConfig) {
     private val transport = SafeHttpTransport()
     private val otpProfile: HttpProfile? = cfg.otpProfileJson.takeIf { it.isNotBlank() }?.let { json.decodeFromString(HttpProfile.serializer(), it) }
 
+    /** Tests, and a test server without an SMS provider, show the sign-in code on screen instead of texting it. */
+    val codeOnScreen = cfg.env == "test" || ((cfg.dev || cfg.staging) && otpProfile == null)
+
     init {
-        if (!cfg.dev) require(otpProfile != null && HttpEngine.validate(otpProfile).isEmpty()) { "TELLEX_OTP_PROFILE must be a valid messaging profile in production" }
+        // a code on screen lets anyone sign in as any number: a test server on the internet keeps a guest list
+        if (cfg.staging && codeOnScreen) require(cfg.testPhones.isNotEmpty()) { "TELLEX_ENV=staging without an SMS provider needs TELLEX_TEST_PHONES (the testers' mobile numbers)" }
+        if (cfg.staging) log.warn("TEST SERVER (TELLEX_ENV=staging): " + if (codeOnScreen) "sign-in codes are shown on screen" else "sign-in codes are sent by SMS")
+        if (!cfg.dev && !cfg.staging) require(otpProfile != null && HttpEngine.validate(otpProfile).isEmpty()) { "TELLEX_OTP_PROFILE must be a valid messaging profile in production" }
     }
 
     companion object {
@@ -52,6 +58,8 @@ class Auth(private val db: Db, private val cfg: CloudConfig) {
 
     suspend fun requestOtp(raw: String, ip: String): OtpRes {
         val phone = Phone.normalize(raw) ?: throw bad("Enter a valid 10-digit mobile number.", "BAD_PHONE")
+        if (cfg.staging && codeOnScreen && phone !in cfg.testPhones && phone !in cfg.adminPhones)
+            throw ApiError(HttpStatusCode.Forbidden, "NOT_INVITED", "This is a test server for invited testers only. Ask Tellex to add your mobile number.")
         val code = Secrets.otp()
         db.tx(Scope.SYSTEM) {
             val recentPhone = long("SELECT COUNT(*) FROM otp_requests WHERE phone = ? AND created_at > now() - interval '15 minutes'", phone)
@@ -68,12 +76,12 @@ class Auth(private val db: Db, private val cfg: CloudConfig) {
             update("INSERT INTO otp_requests(phone, code_hash, ip, expires_at) VALUES (?, ?, ?, now() + interval '$OTP_MINUTES minutes')", phone, hash("$phone:$code"), ip)
         }
         send(phone, code)
-        return OtpRes(true, 30, testCode = if (cfg.env == "test") code else null)
+        return OtpRes(true, 30, testCode = code.takeIf { codeOnScreen })
     }
 
     private suspend fun send(phone: String, code: String) {
         val p = otpProfile
-        if (p == null) { log.warn("OTP for ${Phone.mask(phone)} (dev only, not sent): $code"); return }
+        if (p == null) { if (!codeOnScreen) log.warn("OTP for ${Phone.mask(phone)} (dev only, not sent): $code"); return }
         val o = HttpEngine.send(transport, p, SendContext(apiKey = cfg.otpKey, senderId = cfg.otpSender, entityId = cfg.otpEntity, templateId = cfg.otpTemplateId,
             to = phone, message = cfg.otpText.replace("{otp}", code), params = listOf(code)))
         if (o !is SendOutcome.Sent) {

@@ -7,6 +7,7 @@ import { SessionProvider, useSession } from './session'
 import { Login } from './pages/Login'
 import { Signup } from './pages/Signup'
 import { Console } from './pages/Console'
+import { useServerInfo } from './server'
 
 const SuperAdmin = lazy(() => import('./pages/super/SuperAdmin').then((m) => m.SuperAdmin))
 const RegisterDevice = lazy(() => import('./pages/pos/Register').then((m) => m.RegisterDevice))
@@ -41,6 +42,12 @@ function Website() {
   )
 }
 
+/** A small label on every screen of a test server, so nobody mistakes it for the real thing. */
+function TestServerLabel() {
+  const { testServer } = useServerInfo()
+  return testServer ? <div class="test-server" role="note">Test server · not for real bills</div> : null
+}
+
 function App() {
   return (
     <LocationProvider>
@@ -56,6 +63,7 @@ function App() {
         </Router>
       </ErrorBoundary>
       <Overlays />
+      <TestServerLabel />
     </LocationProvider>
   )
 }

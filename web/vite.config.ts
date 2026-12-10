@@ -3,12 +3,12 @@ import preact from '@preact/preset-vite'
 
 /**
  * Production pages carry a Content-Security-Policy: scripts only from this site, and network calls only to this site
- * and the API (VITE_API_URL, with its wss:// twin for live updates). Even if some text ever slipped into the page as
+ * and the API (VITE_API_URL, and VITE_LIVE_URL when live updates go straight to the API; each with its wss:// twin). Even if some text ever slipped into the page as
  * HTML, it could not load a script or send data elsewhere. (frame-ancestors is set as a header in vercel.json.)
  */
-function csp(api: string): Plugin {
-  const origin = api ? new URL(api).origin : ''
-  const connect = ["'self'", origin, origin.replace(/^http/, 'ws')].filter(Boolean).join(' ')
+function csp(...addresses: string[]): Plugin {
+  const origins = [...new Set(addresses.filter(Boolean).map((a) => new URL(a).origin))]
+  const connect = ["'self'", ...origins.flatMap((o) => [o, o.replace(/^http/, 'ws')])].join(' ')
   const policy = [
     "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:",
     "font-src 'self'", `connect-src ${connect}`, "media-src 'self' data: blob:", "object-src 'none'", "base-uri 'none'", "form-action 'self'",
@@ -25,7 +25,7 @@ function csp(api: string): Plugin {
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_')
   return {
-    plugins: [preact(), csp((env.VITE_API_URL ?? '').trim())],
+    plugins: [preact(), csp((env.VITE_API_URL ?? '').trim(), (env.VITE_LIVE_URL ?? '').trim())],
     server: {
       port: 5173,
       proxy: {

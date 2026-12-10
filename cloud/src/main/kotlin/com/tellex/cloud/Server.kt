@@ -93,6 +93,11 @@ fun Application.tellex(app: CloudApp) {
         }
 
         get("/healthz") { call.respondText("ok") }
+        // what the website needs to know before sign-in: a test server shows a banner and the sign-in code on screen
+        get("/v1/server") {
+            call.response.header("Cache-Control", "no-store")
+            call.respondText("""{"testServer":${app.cfg.testServer},"codeOnScreen":${app.auth.codeOnScreen}}""", io.ktor.http.ContentType.Application.Json)
+        }
 
         // ---- sign-in
         post("/v1/auth/otp") {

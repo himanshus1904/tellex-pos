@@ -142,6 +142,7 @@ class Jobs(private val db: Db, private val cfg: CloudConfig) {
         update("DELETE FROM staff_sessions WHERE (revoked OR last_active < now() - interval '2 days') AND last_active < now() - interval '30 days'")
         update("DELETE FROM approvals WHERE expires_at < now() - interval '30 days'")
         update("DELETE FROM device_codes WHERE expires_at < now() - interval '30 days'")
+        update("DELETE FROM live_tickets WHERE expires_at < now()")
     }
 
     /**

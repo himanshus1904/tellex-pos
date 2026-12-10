@@ -29,7 +29,7 @@ Migrations in `src/main/resources/db/V*.sql` are applied on start, once each, un
 | `TELLEX_DB_URL`, `TELLEX_DB_USER`, `TELLEX_DB_PASSWORD` | yes | PostgreSQL. Use a **non-superuser** role, so row-level security applies. |
 | `TELLEX_PEPPER` | prod | At least 32 random characters. Mixed into OTP and token hashes. |
 | `TELLEX_SECRET_KEY` | prod | 32 bytes, base64. Encrypts integrator API secrets at rest. **Losing it means restaurants re-enter their integrator keys.** |
-| `TELLEX_ENV` | | `prod` (default). `dev` / `test` print OTP codes instead of sending them. |
+| `TELLEX_ENV` | | `prod` (default). `staging`: a test server on the internet (real keys required; without an SMS provider the sign-in code is shown on screen; the website shows "Test server"; the Test integrator sends pretend online orders). Without an SMS provider it needs `TELLEX_TEST_PHONES` (comma-separated testers' mobiles; Tellex admins are always allowed) and refuses everyone else. **Never use a staging server for real restaurants.** `dev` / `test`: this computer only (a public `TELLEX_PUBLIC_URL` is refused). |
 | `TELLEX_PUBLIC_URL` | | Public https address of this API (e.g. `https://api.example.in`), used in webhook and bill links. |
 | `TELLEX_WEB_URL` | yes for the website | Address of the website (e.g. `https://app.example.in`). Allowed to call the API with cookies, and used in device-registration links. |
 | `TELLEX_WEB_ORIGINS` | | Other website addresses allowed to call the API with cookies, comma separated (e.g. a staging site). `https://` only, plus `http://localhost…` for development. |
@@ -45,6 +45,7 @@ Migrations in `src/main/resources/db/V*.sql` are applied on start, once each, un
 | `TELLEX_AI_TIMEOUT_SECONDS` | | Longest one answer may take (default 90, 15–300). |
 | `TELLEX_AI_BASE_URL` | | Model API address (https only; default Google's). |
 | `TELLEX_SUPPORT_WHATSAPP` | | Account Manager WhatsApp number offered in the chat when the assistant cannot help. |
+| `TELLEX_TEST_PHONES` | staging | Mobiles allowed to sign in on a test server whose codes are shown on screen. |
 | `TELLEX_PROXY_HOPS` | | Proxies in front of the API that add to `X-Forwarded-For` (default 1, Caddy). The client IP is read that many entries from the right, so a client cannot forge it. |
 | `TELLEX_DB_POOL` | | Database connections per server (default 16, 4–200). Keep servers × pool below the database's connection limit. |
 | `TELLEX_OTP_HOURLY_MAX` | | Sign-in codes sent per hour across everyone (default 3000). A guard against SMS cost abuse; one number gets at most 12 a day. |
