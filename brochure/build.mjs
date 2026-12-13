@@ -27,7 +27,10 @@ const total = order.length + 4
 const browserFrame = (n, cls = '') => `<figure class="browser ${cls}"><div class="bar"><i></i><i></i><i></i></div>${img(n)}</figure>`
 const phoneFrame = (n, cls = '') => `<figure class="phone ${cls}"><div class="screen">${img(n)}</div></figure>`
 
+const flowMedia = (flow) => `<div class="media flow">${flow.map(([t, d], i) => `<div class="step">${i ? '<span class="arrow">&darr;</span>' : ''}<div class="card"><b>${esc(t)}</b><span>${esc(d)}</span></div></div>`).join('')}</div>`
+
 function media(f) {
+  if (f.layout === 'flow') return flowMedia(f.flow)
   if (f.layout === 'phone') {
     const phones = (f.phones ?? []).map((n) => phoneFrame(n)).join('')
     const wide = (f.shots ?? []).map((n) => browserFrame(n, 'beside')).join('')
@@ -40,7 +43,12 @@ function media(f) {
 const header = (label, n) => `<header class="top"><img class="mini" src="../../web/public/logo.svg" alt="DineX"><span class="chip">${esc(label)}</span><span class="pg">${n} / ${total}</span></header>`
 const footer = () => `<footer class="foot"><span>${esc(LEGAL)}</span><a href="#index">Index</a></footer>`
 
-const featurePage = (f) => {
+// Android phone screens come from a real phone. When they are missing, fall back to real screens of the
+// same feature from the website (or a plain flow), never a made-up phone screen.
+const withFallback = (f) => (f.layout === 'phone' && f.fallback && (f.phones ?? []).some((n) => !have(n))) ? { ...f, ...f.fallback } : f
+
+const featurePage = (f0) => {
+  const f = withFallback(f0)
   const s = sec[f.section]
   return `<section class="page feature" id="${f.id}">
   ${header(`${s.n}. ${s.title}`, pageOf[f.id])}
