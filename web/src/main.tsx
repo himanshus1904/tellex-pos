@@ -8,6 +8,7 @@ import { Login } from './pages/Login'
 import { Signup } from './pages/Signup'
 import { Console } from './pages/Console'
 import { useServerInfo } from './server'
+import { responsiveTables } from './ui/rtable'
 
 // the design gallery exists only in builds made with VITE_GALLERY=1 (preview builds)
 const Gallery = import.meta.env.VITE_GALLERY === '1' ? lazy(() => import('./pages/Gallery').then((m) => m.Gallery)) : null
@@ -47,6 +48,8 @@ function Website() {
 /** A small label on every screen of a test server, so nobody mistakes it for the real thing. */
 function TestServerLabel() {
   const { testServer } = useServerInfo()
+  // lets the footer leave room for the tag on phones
+  useEffect(() => { document.body.classList.toggle('has-test-tag', !!testServer) }, [testServer])
   return testServer ? <div class="test-server" role="note">Test server · not for real bills</div> : null
 }
 
@@ -71,4 +74,5 @@ function App() {
   )
 }
 
+responsiveTables()
 render(<App />, document.getElementById('app')!)

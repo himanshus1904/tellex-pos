@@ -39,6 +39,7 @@
   .item .p { margin-top: auto; font-weight: 700; color: var(--brand-text); }
   .cart { border-left: 1px solid var(--line); background: var(--surface); display: flex; flex-direction: column; min-height: 0; }
   .cart-lines { flex: 1; overflow-y: auto; }
+  .cart-empty { padding: var(--sp-4); margin: 0; }
   .cart-line { display: flex; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); align-items: flex-start; }
   .cart-line.sent { background: var(--paper); }
   .cart-line.gone { text-decoration: line-through; color: var(--muted); }

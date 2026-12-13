@@ -71,9 +71,11 @@ export function ReportsPage() {
   return (
     <>
       <PageHead title="Reports" sub="Pick a report and the dates. Money is in rupees.">
-        <button class="btn ghost no-print" onClick={() => save('xlsx')} disabled={!table.data}>Excel</button>
-        <button class="btn ghost no-print" onClick={() => save('csv')} disabled={!table.data}>CSV</button>
-        <button class="btn ghost no-print" onClick={() => window.print()} disabled={!table.data}>Print</button>
+        <div class="btn-group no-print" role="group" aria-label="Export">
+          <button class="btn ghost" onClick={() => save('xlsx')} disabled={!table.data}>Excel</button>
+          <button class="btn ghost" onClick={() => save('csv')} disabled={!table.data}>CSV</button>
+          <button class="btn ghost" onClick={() => window.print()} disabled={!table.data}>Print</button>
+        </div>
       </PageHead>
       <div class="card stack no-print" style={{ marginBottom: 14 }}>
         <div class="grid3">

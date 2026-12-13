@@ -28,5 +28,9 @@
   .delta { font-size: 13px; font-weight: 600; }
   .delta.up { color: var(--up); } .delta.down { color: var(--down); }
   .report-table td.num, .report-table th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  /* wide reports scroll sideways, and their first column (the date, item or person) stays in view */
+  .report-table th:first-child, .report-table td:first-child { position: sticky; left: 0; background: var(--surface); box-shadow: 1px 0 0 var(--line); }
+  .report-table thead th:first-child { background: var(--paper); z-index: 2; }
+  .report-table tfoot td:first-child { background: var(--paper); }
   .report-table tfoot td { font-weight: 700; border-top: 2px solid var(--line-strong); background: var(--paper); }
 }

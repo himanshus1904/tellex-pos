@@ -147,7 +147,7 @@ export function OrderScreen({ menu, type, tableId, tableName, orderId: startId, 
               </div>
             </div>
           ))}
-          {!o && cart.length === 0 && <p class="muted" style={{ padding: 14 }}>Tap items to add them.</p>}
+          {!o && cart.length === 0 && <p class="muted cart-empty">Tap items to add them.</p>}
         </div>
         <div class="cart-foot">
           <ErrorBox error={send.error ?? order.error} />

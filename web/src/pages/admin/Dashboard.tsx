@@ -63,7 +63,7 @@ export function DashboardView({ d }: { d: Dashboard }) {
         {d.outlet}{d.periodLabel ? ` · ${d.periodLabel}` : ''}
         {d.dayOpen && d.openedAt ? ` · day opened ${dateTime(d.openedAt)}${d.openedBy ? ' by ' + d.openedBy : ''}` : ''} · updated {time(d.updatedAt)}
       </div>
-      <div class="tiles">
+      <div class="tiles quad">
         <Tile k="Net sales" v={money0(d.net)}><Delta now={d.net} before={d.compareNet} label={d.compareLabel} /></Tile>
         <Tile k="Bills" v={String(d.bills)} />
         <Tile k="Average bill" v={money0(d.avg)}>{d.avgTarget > 0 && <div class="small muted">Target {money0(d.avgTarget)}</div>}</Tile>

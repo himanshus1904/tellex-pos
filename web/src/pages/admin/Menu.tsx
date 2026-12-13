@@ -102,50 +102,64 @@ function Items({ m, reload }: P) {
   if (m.items.length === 0 && m.categories.length === 0)
     return <Empty>No menu yet. Add a category first, or use Import to load a CSV file or a sample menu.</Empty>
 
+  const countIn = (id: string) => m.items.filter((i) => i.categoryId === id).length
+
   return (
-    <div class="card flush">
-      <div class="card-head">
-        <select class="select" style={{ maxWidth: 220 }} value={cat} onChange={(e) => setCat(e.currentTarget.value)} aria-label="Category">
-          <option value="">All categories</option>
-          {m.categories.map((c) => <option key={c.id} value={c.id}>{c.name}{c.active ? '' : ' (off)'}</option>)}
-        </select>
-        <div class="grow"><Input value={q} onValue={setQ} placeholder="Search name or code" type="search" /></div>
-        {ctx.canEdit && <button class="btn" onClick={() => setEdit('new')} disabled={m.categories.length === 0}>Add item</button>}
+    <div class="menu-split">
+      <nav class="cat-rail" aria-label="Categories">
+        <button class={'cat-item' + (cat === '' ? ' on' : '')} aria-pressed={cat === ''} onClick={() => setCat('')}>All items<span class="count">{m.items.length}</span></button>
+        {m.categories.map((c) => (
+          <button key={c.id} class={'cat-item' + (cat === c.id ? ' on' : '') + (c.active ? '' : ' off')} aria-pressed={cat === c.id} onClick={() => setCat(c.id)}>
+            <span class="name">{c.name}</span><span class="count">{countIn(c.id)}</span>
+          </button>
+        ))}
+      </nav>
+      <div class="card flush">
+        <div class="card-head">
+          <select class="select cat-select" value={cat} onChange={(e) => setCat(e.currentTarget.value)} aria-label="Category">
+            <option value="">All categories</option>
+            {m.categories.map((c) => <option key={c.id} value={c.id}>{c.name}{c.active ? '' : ' (off)'}</option>)}
+          </select>
+          <div class="grow"><Input value={q} onValue={setQ} placeholder="Search name or code" type="search" /></div>
+          {ctx.canEdit && <button class="btn" onClick={() => setEdit('new')} disabled={m.categories.length === 0}>Add item</button>}
+        </div>
+        <div class="scroll">
+          <table class="table">
+            <thead><tr><th /><th>Code</th><th>Name</th><th>Category</th><th class="right">Dine-in</th><th>GST</th><th>Available</th><th /></tr></thead>
+            <tbody>
+              {rows.map((i) => {
+                const own = i.priceOverride.dineIn
+                const tax = i.taxOverride ?? i.taxBps
+                return (
+                  <tr key={i.id} class={(ctx.canEdit ? 'click ' : '') + (i.active ? '' : 'off')} onClick={() => ctx.canEdit && setEdit(i.id)}>
+                    <td><Veg veg={i.isVeg} /></td>
+                    <td class="mono">{i.code}</td>
+                    <td>{i.name}{i.nameHi && <div class="small muted hi">{i.nameHi}</div>}</td>
+                    <td>{catName.get(i.categoryId) ?? ''}</td>
+                    <td class="right num">
+                      {own != null ? <>{money(own)}<div class="small muted">menu {money(i.prices.dineIn)}</div></> : money(i.prices.dineIn)}
+                    </td>
+                    <td>{tax == null ? <span class="muted">default</span> : pct(tax)}</td>
+                    <td onClick={(e) => e.stopPropagation()}>
+                      <Check checked={i.available} onChange={(v) => void setAvailable(i, v)}>{i.available ? 'Yes' : 'Out'}</Check>
+                    </td>
+                    <td>
+                      <div class="row tight">
+                        {i.hidden && <span class="badge grey">Hidden here</span>}
+                        {!i.active && <span class="badge bad">Off</span>}
+                        {i.trackStock && <span class="badge">Stock {i.stockQty}</span>}
+                      </div>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+          {rows.length === 0 && <Empty>No items match.</Empty>}
+        </div>
+        {edit === 'new' && <ItemEditor m={m} defaultCat={cat} onClose={() => setEdit(null)} onSaved={(id) => { reload(); setEdit(id) }} />}
+        {editing && <ItemEditor key={editing.id} m={m} item={editing} onClose={() => setEdit(null)} onSaved={() => reload()} />}
       </div>
-      <div class="scroll">
-        <table class="table">
-          <thead><tr><th /><th>Code</th><th>Name</th><th>Category</th><th class="right">Dine-in</th><th>GST</th><th>Available</th><th /></tr></thead>
-          <tbody>
-            {rows.map((i) => {
-              const own = i.priceOverride.dineIn
-              const tax = i.taxOverride ?? i.taxBps
-              return (
-                <tr key={i.id} class={(ctx.canEdit ? 'click ' : '') + (i.active ? '' : 'off')} onClick={() => ctx.canEdit && setEdit(i.id)}>
-                  <td><Veg veg={i.isVeg} /></td>
-                  <td class="mono">{i.code}</td>
-                  <td>{i.name}{i.nameHi && <div class="small muted hi">{i.nameHi}</div>}</td>
-                  <td>{catName.get(i.categoryId) ?? ''}</td>
-                  <td class="right num">
-                    {own != null ? <>{money(own)}<div class="small muted">menu {money(i.prices.dineIn)}</div></> : money(i.prices.dineIn)}
-                  </td>
-                  <td>{tax == null ? <span class="muted">default</span> : pct(tax)}</td>
-                  <td onClick={(e) => e.stopPropagation()}>
-                    <Check checked={i.available} onChange={(v) => void setAvailable(i, v)}>{i.available ? 'Yes' : 'Out'}</Check>
-                  </td>
-                  <td class="row">
-                    {i.hidden && <span class="badge grey">Hidden here</span>}
-                    {!i.active && <span class="badge bad">Off</span>}
-                    {i.trackStock && <span class="badge">Stock {i.stockQty}</span>}
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-        {rows.length === 0 && <Empty>No items match.</Empty>}
-      </div>
-      {edit === 'new' && <ItemEditor m={m} defaultCat={cat} onClose={() => setEdit(null)} onSaved={(id) => { reload(); setEdit(id) }} />}
-      {editing && <ItemEditor key={editing.id} m={m} item={editing} onClose={() => setEdit(null)} onSaved={() => reload()} />}
     </div>
   )
 }

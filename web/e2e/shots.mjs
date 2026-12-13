@@ -52,16 +52,25 @@ try {
     await p.goto(`${BASE}/pos/register?code=${code}`, { waitUntil: 'networkidle0' }); await click(p, 'Set up'); await sleep(800)
     return p
   }
-  const pos = await device(seed.codes.counter, 'counter')
-  await waitText(pos, 'Who is working?'); await shoot(pos, 'pos-who', { full: false })
-  const signInCashier = async () => { await click(pos, seed.pin.cashier[0]); for (const d of seed.pin.cashier[1]) await click(pos, d, { exact: true }) }
-  await signInCashier()
-  await shoot(pos, 'pos-pin', { full: false })
-  // resizing sends this screen back to "Who is working?": pick the cashier and type the PIN again
-  if (!(await pos.$$eval('button', (b) => b.some((x) => x.textContent.trim() === 'OK')))) await signInCashier()
-  await click(pos, 'OK', { exact: true }); await waitText(pos, 'Tables')
-  await shoot(pos, 'pos-tables', { full: false })
-  await clickTest(pos, 'table', 0); await pos.waitForSelector('[data-testid="menu-item"]'); await shoot(pos, 'pos-order', { full: false })
+  // Switching to a phone viewport makes Puppeteer reload the page, and a reload drops the cashier's sign-in, so the counter
+  // is not resized in place: the device is registered once, then each width gets a fresh page opened at that size.
+  const posCtx = await browser.createBrowserContext()
+  const reg = watch(await posCtx.newPage(), 'counter')
+  await reg.setViewport({ width: 1440, height: 900 })
+  await reg.goto(`${BASE}/pos/register?code=${seed.codes.counter}`, { waitUntil: 'networkidle0' }); await click(reg, 'Set up'); await waitText(reg, 'Who is working?'); await reg.close()
+  for (const [w, h, mobile] of WIDTHS) {
+    const pos = watch(await posCtx.newPage(), 'counter-' + w)
+    await pos.setViewport({ width: w, height: h, isMobile: mobile, hasTouch: mobile, deviceScaleFactor: 1 })
+    await pos.goto(`${BASE}/pos`, { waitUntil: 'networkidle0' })
+    const shot = async (name) => { await sleep(700); await pos.screenshot({ path: out(w, name) }); count++ }
+    await waitText(pos, 'Who is working?'); await shot('pos-who')
+    await click(pos, seed.pin.cashier[0]); await shot('pos-pin')
+    for (const d of seed.pin.cashier[1]) await click(pos, d, { exact: true })
+    await click(pos, 'OK', { exact: true }); await waitText(pos, 'Tables'); await shot('pos-tables')
+    await clickTest(pos, 'table', 0); await pos.waitForSelector('[data-testid="menu-item"]'); await shot('pos-order')
+    await click(pos, 'Lock'); await waitText(pos, 'Who is working?')  // so the next width starts signed out
+    await pos.close()
+  }
   const kitchen = await device(seed.codes.kitchen, 'kitchen'); await sleep(1500); await shoot(kitchen, 'kitchen', { full: false })
   const display = await device(seed.codes.display, 'display'); await sleep(1500); await shoot(display, 'display', { full: false })
 } finally {

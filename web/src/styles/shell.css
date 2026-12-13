@@ -28,6 +28,8 @@
   .main { padding: 24px 26px 48px; min-width: 0; flex: 1; }
   .page-head { display: flex; align-items: flex-end; gap: var(--sp-3); margin-bottom: var(--sp-5); flex-wrap: wrap; }
   .page-head .grow p { margin: 0; }
+  .page-head .grow { flex: 1 1 240px; }
+  @media (max-width: 640px) { .page-head > .row { flex: 1 1 100%; } .page-head > .row .input { flex: 1 1 160px; min-width: 0; } }
   .filters { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; margin-bottom: var(--sp-4); }
   .copyright { padding: 16px 26px 22px; font-size: var(--fs-small); color: var(--muted); text-align: center; }
   .scrim { position: fixed; inset: 0; background: var(--scrim); z-index: 35; }
