@@ -3,7 +3,6 @@
   "framework": "vite",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
-  "cleanUrls": true,
   "rewrites": [
     { "source": "/v1/:path*", "destination": "https://tellex-api.onrender.com/v1/:path*" },
     { "source": "/((?!assets/|fonts/|logo.png).*)", "destination": "/index.html" }
