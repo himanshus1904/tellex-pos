@@ -1,4 +1,4 @@
-// Sign-in for owners, managers, accountants and Tellex staff: phone number + 6-digit code by SMS.
+// Sign-in for owners, managers, accountants and DineX staff: phone number + 6-digit code by SMS.
 
 import { useEffect, useState } from 'preact/hooks'
 import { useLocation } from 'preact-iso'

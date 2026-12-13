@@ -5,4 +5,4 @@ import dagger.hilt.android.HiltAndroidApp
 
 /** Services (live updates, printing, offline upload) are started by the root screen once the device is registered. */
 @HiltAndroidApp
-class TellexApplication : Application()
+class DineXApplication : Application()

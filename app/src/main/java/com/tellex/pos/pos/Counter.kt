@@ -102,7 +102,7 @@ class Counter @Inject constructor(
 class DraftStore @Inject constructor(@ApplicationContext ctx: Context) {
     /** [tried] = a send with [requestId] was made and its answer lost. */
     @Serializable class Draft(val lines: List<CartLine>, val requestId: String, val at: Long, val tried: Boolean = false)
-    private val prefs = ctx.getSharedPreferences("tellex_drafts", Context.MODE_PRIVATE)
+    private val prefs = ctx.getSharedPreferences("dinex_drafts", Context.MODE_PRIVATE)
     private val ser = Draft.serializer()
 
     fun load(key: String): Draft? = runCatching {

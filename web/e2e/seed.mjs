@@ -56,7 +56,7 @@ export async function seedShowcase() {
   for (const p of ['zomato', 'swiggy']) await apiCall('POST', `/v1/outlets/${o}/online/test-order`, { platform: p }, W)
   // a payout file
   const rows = ['Order ID,Order Date,Net Payout,Commission', ...Array.from({ length: 60 }, (_, i) => `ZOM-${1000 + i},2026-12-01,${180 + (i * 7) % 300}.00,${(i * 3) % 40}.00`)]
-  await fetch(`${process.env.E2E_API || 'http://localhost:8080'}/v1/outlets/${o}/payout-files?platform=ZOMATO&name=zomato-week-48.csv`, { method: 'POST', headers: { ...W, 'X-Tellex': '1', 'Content-Type': 'text/csv' }, body: rows.join('\n') })
+  await fetch(`${process.env.E2E_API || 'http://localhost:8080'}/v1/outlets/${o}/payout-files?platform=ZOMATO&name=zomato-week-48.csv`, { method: 'POST', headers: { ...W, 'X-DineX': '1', 'Content-Type': 'text/csv' }, body: rows.join('\n') })
   // codes for the browser screens
   const code = async (kind, name) => (await must('POST', `/v1/outlets/${o}/device-codes`, { kind, name }, W)).code
   return { phone, biz, outlet: o, codes: { counter: await code('POS_WEB', 'Counter PC'), kitchen: await code('KITCHEN', 'Kitchen TV'), display: await code('DISPLAY', 'Order board') }, pin: { cashier: ['Ravi', '2580'] } }

@@ -89,9 +89,9 @@ func (c *Client) call(ctx context.Context, method, path string, body any, out an
 	if c.Token != "" {
 		req.Header.Set("Authorization", "Device "+c.Token)
 	}
-	req.Header.Set("X-Tellex", "1")
+	req.Header.Set("X-DineX", "1")
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "TellexPrintHelper/"+Version)
+	req.Header.Set("User-Agent", "DineXPrintHelper/"+Version)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

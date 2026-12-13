@@ -20,7 +20,7 @@ export function KitchenApp() {
 
 function Kitchen() {
   const d = useDevice()
-  const [section, setSection] = useState<string>(() => localStorage.getItem('tlx.kitchen') ?? '')
+  const [section, setSection] = useState<string>(() => localStorage.getItem('dx.kitchen') ?? localStorage.getItem('tlx.kitchen') ?? '')
   const load = useLoad(() => api.get<KitchenQueue>('/v1/kitchen/queue' + (section ? '?kitchen=' + section : '')), [section])
   const up = useLive('/v1/live', ['kitchen'], load.reload)
   const [now, setNow] = useState(Date.now())
@@ -50,7 +50,7 @@ function Kitchen() {
     seen.current = ids
   }, [q, section])
 
-  const pick = (k: string) => { setSection(k); localStorage.setItem('tlx.kitchen', k); seen.current = null }
+  const pick = (k: string) => { setSection(k); localStorage.setItem('dx.kitchen', k); seen.current = null }
   const set = (t: KitchenTicket, status: string) => act(() => api.post(`/v1/kitchen/kots/${t.id}/status`, { status })).then(load.reload)
   const nowS = now + skew.current
 

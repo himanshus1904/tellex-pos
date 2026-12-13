@@ -1,4 +1,4 @@
-// JSON shapes of the Tellex API (mirrors the Kotlin @Serializable classes). Money is in paise (integer); times are epoch ms.
+// JSON shapes of the DineX API (mirrors the Kotlin @Serializable classes). Money is in paise (integer); times are epoch ms.
 
 export type Id = string
 
@@ -185,7 +185,7 @@ export interface Voucher {
 export interface StockRow { itemId: Id; code: string; name: string; category: string; qty: number; lowAlert: number; available: boolean }
 export interface StockTxn { at: number; type: string; qty: number; reason: string; by: string }
 
-// ---- Tellex super admin
+// ---- DineX super admin
 export interface AdminOutlet {
   id: Id; name: string; status: string; plan: string; planExpires: string | null; addons: string; note: string
   devices: number; lastSeen: number | null; maxDevices: number; aiCap: number; aiUsed: number

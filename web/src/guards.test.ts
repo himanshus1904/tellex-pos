@@ -30,8 +30,8 @@ describe('colours', () => {
 })
 
 describe('the product name', () => {
-  it('is DineX on every screen (Tellex stays only in the legal line and in protocol names)', () => {
-    const allowed = /Tellex Communications Private Limited|X-Tellex[\w-]*|tellex:[\w-]+|tellex-csp/g
+  it('is DineX on every screen (Tellex stays only in the legal line)', () => {
+    const allowed = /Tellex Communications Private Limited/g
     const bad = Object.entries(files)
       .filter(([f]) => !f.endsWith('.test.ts'))
       .flatMap(([f, s]) => code(s).replace(allowed, '').split('\n').filter((l) => /tellex/i.test(l)).map((l) => `${f}: ${l.trim().slice(0, 100)}`))

@@ -10,6 +10,8 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -56,7 +58,7 @@ func (c *fakeCloud) handler() http.Handler {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		c.auth = append(c.auth, r.Header.Get("Authorization"))
-		if r.Header.Get("X-Tellex") != "1" {
+		if r.Header.Get("X-DineX") != "1" {
 			w.WriteHeader(403)
 			return
 		}
@@ -210,5 +212,34 @@ func TestRegisterAcceptsOnlyAPrintHelperCode(t *testing.T) {
 	r, err := NewClient(srv.URL, "").Register(context.Background(), "abcd-efgh", "PC")
 	if err != nil || r.Token != "tok-123" || r.Label != "P1" {
 		t.Fatalf("register = %+v, %v", r, err)
+	}
+}
+
+// A helper installed before the rename keeps its registration: the old settings folder is moved to the new name.
+func TestConfigFolderMovesFromTheOldName(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("APPDATA", base)
+	t.Setenv("XDG_CONFIG_HOME", base)
+	t.Setenv("HOME", base)
+	root, err := os.UserConfigDir()
+	if err != nil {
+		t.Skip("no user config dir here")
+	}
+	old := filepath.Join(root, "Tellex")
+	if err := os.MkdirAll(old, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(old, "print-helper.json"), []byte(`{"server":"https://x"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir := configDir()
+	if filepath.Base(dir) != "DineX" {
+		t.Fatalf("settings folder is %s", dir)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "print-helper.json")); err != nil {
+		t.Fatalf("the settings did not move: %v", err)
+	}
+	if _, err := os.Stat(old); err == nil {
+		t.Fatal("the old folder is still there")
 	}
 }

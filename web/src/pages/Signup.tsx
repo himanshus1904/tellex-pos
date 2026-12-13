@@ -1,4 +1,4 @@
-// A new restaurant signs itself up: a trial outlet that Tellex reviews.
+// A new restaurant signs itself up: a trial outlet that DineX reviews.
 
 import { useState } from 'preact/hooks'
 import { useLocation } from 'preact-iso'

@@ -13,25 +13,25 @@ A small Windows program that prints DineX KOTs, bills and slips on the printers 
 
 ## Use
 1. In the website, open Devices → Add → Print helper. Note the 8-character code.
-2. Run `tellex-print-helper.exe` on the computer the printer is plugged into, and type the code.
+2. Run `dinex-print-helper.exe` on the computer the printer is plugged into, and type the code.
 3. It runs in the background and starts when this Windows user signs in.
 4. In the website, open Kitchens & printers, add a printer with "Installed on a Windows computer", choose this helper, then pick the printer.
 
 Other commands, from a command prompt:
 
 ```
-tellex-print-helper -printers          list this computer's printers
-tellex-print-helper -test "Printer"    print a test slip
-tellex-print-helper -status            what it is connected to; where the settings and log are
-tellex-print-helper -startup off       stop starting with Windows
+dinex-print-helper -printers          list this computer's printers
+dinex-print-helper -test "Printer"    print a test slip
+dinex-print-helper -status            what it is connected to; where the settings and log are
+dinex-print-helper -startup off       stop starting with Windows
 ```
 
-Settings and the log are in `%APPDATA%\Tellex`. The device token is sealed for the Windows user (DPAPI), so a copied settings file does not work elsewhere.
+Settings and the log are in `%APPDATA%\DineX`. The device token is sealed for the Windows user (DPAPI), so a copied settings file does not work elsewhere.
 
 ## Build
 ```
 go test ./...
-GOOS=windows GOARCH=amd64 go build -ldflags "-H windowsgui -X main.Version=1.0.0 -X main.DefaultServer=https://<api address>" -o bin/tellex-print-helper.exe .
+GOOS=windows GOARCH=amd64 go build -ldflags "-H windowsgui -X main.Version=1.0.0 -X main.DefaultServer=https://<api address>" -o bin/dinex-print-helper.exe .
 ```
 The release build must be code-signed (Authenticode) before it is shared, or Windows SmartScreen warns on every install.
 

@@ -11,7 +11,7 @@ import javax.crypto.spec.GCMParameterSpec
 
 /** Encrypts small secrets (API keys) with a hardware-backed Keystore key, on top of the encrypted DB. */
 object SecretBox {
-    private const val ALIAS = "tellex_secret_box"
+    private const val ALIAS = "dinex_secret_box"
 
     /** Unit tests only (the Android Keystore does not exist on the JVM). Never set in the app. */
     @androidx.annotation.VisibleForTesting @Volatile internal var testKey: SecretKey? = null

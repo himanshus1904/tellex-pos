@@ -1,4 +1,4 @@
-// The signed-in website user (owner, manager, accountant, or Tellex staff) and their businesses and outlets.
+// The signed-in website user (owner, manager, accountant, or DineX staff) and their businesses and outlets.
 
 import { createContext } from 'preact'
 import type { ComponentChildren } from 'preact'

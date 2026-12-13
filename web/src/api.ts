@@ -1,5 +1,5 @@
-// HTTP client for the Tellex API. Cookies carry the session (HttpOnly; scripts never see a token); every call sends
-// X-Tellex: 1, which the server requires for cookie calls that change something (CSRF guard).
+// HTTP client for the DineX API. Cookies carry the session (HttpOnly; scripts never see a token); every call sends
+// X-DineX: 1, which the server requires for cookie calls that change something (CSRF guard).
 
 const BASE = ((import.meta.env.VITE_API_URL as string | undefined) ?? '').replace(/\/+$/, '')
 
@@ -26,20 +26,20 @@ export class ApiError extends Error {
 }
 
 /** Fired when the server says the website session ended, so the app can go back to sign-in. */
-export const SIGNED_OUT = 'tellex:signed-out'
+export const SIGNED_OUT = 'dinex:signed-out'
 /** Fired when a device's staff PIN session ended (idle lock or sign-out elsewhere). */
-export const STAFF_OUT = 'tellex:staff-out'
+export const STAFF_OUT = 'dinex:staff-out'
 /** Fired when this browser is no longer a registered device (removed in the website). */
-export const DEVICE_OUT = 'tellex:device-out'
+export const DEVICE_OUT = 'dinex:device-out'
 
 type Opts = { portal?: boolean; web?: boolean; signal?: AbortSignal; quietAuth?: boolean }
 
 async function request<T>(method: string, path: string, body?: unknown, opts: Opts = {}): Promise<T> {
-  const headers: Record<string, string> = { 'X-Tellex': '1', Accept: 'application/json' }
+  const headers: Record<string, string> = { 'X-DineX': '1', Accept: 'application/json' }
   const raw = body instanceof Blob
   if (body !== undefined) headers['Content-Type'] = raw ? 'application/octet-stream' : 'application/json'
-  if (opts.portal) headers['X-Tellex-Portal'] = '1'
-  if (opts.web) headers['X-Tellex-Web'] = '1'
+  if (opts.portal) headers['X-DineX-Portal'] = '1'
+  if (opts.web) headers['X-DineX-Web'] = '1'
   let res: Response
   try {
     res = await fetch(BASE + path, {
@@ -56,7 +56,7 @@ async function request<T>(method: string, path: string, body?: unknown, opts: Op
   if (text) {
     try { data = JSON.parse(text) } catch { data = null; notJson = true }
   }
-  // A successful answer that is not data means the call never reached the Tellex server (for example a website host
+  // A successful answer that is not data means the call never reached the DineX server (for example a website host
   // answering every address with its own page). Say so, rather than letting the screen fail on a missing field.
   if (res.ok && notJson) {
     throw new ApiError(502, 'NO_SERVER', 'The website cannot reach the DineX server. Please try again in a minute, or tell the DineX team.',
@@ -87,7 +87,7 @@ export const api = {
 
 /** Fetches a file with the session cookie and saves it (works across the website and API addresses). */
 export async function download(path: string, name: string): Promise<void> {
-  const res = await fetch(BASE + path, { credentials: 'include', headers: { 'X-Tellex': '1' } }).catch(() => null)
+  const res = await fetch(BASE + path, { credentials: 'include', headers: { 'X-DineX': '1' } }).catch(() => null)
   if (!res) throw new ApiError(0, 'OFFLINE', 'No internet connection. Check the connection and try again.')
   if (!res.ok) {
     const b = await res.json().catch(() => ({})) as { error?: string; code?: string }
@@ -122,7 +122,7 @@ export async function streamPost(path: string, body: unknown, onEvent: (event: s
   try {
     res = await fetch(BASE + path, {
       method: 'POST', credentials: 'include', signal, cache: 'no-store',
-      headers: { 'X-Tellex': '1', 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+      headers: { 'X-DineX': '1', 'Content-Type': 'application/json', Accept: 'text/event-stream' },
       body: JSON.stringify(body),
     })
   } catch (e) {

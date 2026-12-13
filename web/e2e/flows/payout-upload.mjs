@@ -19,7 +19,7 @@ try {
     await p.goto(`${BASE}/o/${oid}/payouts`, { waitUntil: 'networkidle0' })
     const rows = ['Order ID,Order Date,Net Payout,Commission', ...Array.from({ length: 40 }, (_, i) => `ZOM-${i},2026-12-01,${100 + i}.00,${i % 9}.00`)]
     const res = await p.evaluate(async (oid, body) => {
-      const r = await fetch(`/v1/outlets/${oid}/payout-files?platform=ZOMATO&name=small.csv`, { method: 'POST', credentials: 'include', headers: { 'X-Tellex': '1', 'Content-Type': 'text/csv' }, body: new Blob([body]) })
+      const r = await fetch(`/v1/outlets/${oid}/payout-files?platform=ZOMATO&name=small.csv`, { method: 'POST', credentials: 'include', headers: { 'X-DineX': '1', 'Content-Type': 'text/csv' }, body: new Blob([body]) })
       return { status: r.status, text: (await r.text()).slice(0, 200) }
     }, oid, rows.join('\n'))
     if (res.status !== 200) throw new Error('upload ' + res.status + ' ' + res.text)

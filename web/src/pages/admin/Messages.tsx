@@ -1,6 +1,6 @@
 // Integrations → SMS & WhatsApp. The restaurant uses its own provider account: connections describe the provider's
 // API once (with presets), message types say what goes out and on which channels, and the log shows every message with
-// a resend. Sending is done by Tellex (queued with the bill, so a message never goes for a bill that was not made).
+// a resend. Sending is done by DineX (queued with the bill, so a message never goes for a bill that was not made).
 
 import { useState } from 'preact/hooks'
 import { api, qs } from '../../api'

@@ -1,5 +1,5 @@
 <resources>
-    <style name="Theme.Tellex" parent="android:Theme.Material.Light.NoActionBar">
+    <style name="Theme.DineX" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/paper</item>
         <item name="android:statusBarColor">@color/brand_dark</item>
         <item name="android:navigationBarColor">@color/paper</item>

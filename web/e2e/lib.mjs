@@ -149,7 +149,7 @@ export async function signIn(page, phone, name = 'Test Owner') {
 
 /** A plain API call from Node (no cookies): sign in as [phone] and get a bearer token. */
 export async function apiCall(method, path, body, headers = {}) {
-  const r = await fetch(API + path, { method, headers: { 'Content-Type': 'application/json', 'X-Tellex': '1', ...headers }, body: body ? JSON.stringify(body) : undefined })
+  const r = await fetch(API + path, { method, headers: { 'Content-Type': 'application/json', 'X-DineX': '1', ...headers }, body: body ? JSON.stringify(body) : undefined })
   const t = await r.text()
   let json = null; try { json = t ? JSON.parse(t) : null } catch { /* not json */ }
   return { status: r.status, json, text: t }

@@ -17,7 +17,7 @@ const PosApp = lazy(() => import('./pages/pos/Pos').then((m) => m.PosApp))
 const KitchenApp = lazy(() => import('./pages/pos/Kitchen').then((m) => m.KitchenApp))
 const DisplayApp = lazy(() => import('./pages/pos/Display').then((m) => m.DisplayApp))
 
-/** "/" → the first outlet's console, the sign-up form, or the Tellex admin console. */
+/** "/" → the first outlet's console, the sign-up form, or the DineX admin console. */
 function Home() {
   const s = useSession()
   const { route } = useLocation()

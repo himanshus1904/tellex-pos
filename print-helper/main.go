@@ -20,7 +20,7 @@ import (
 // DefaultServer is the DineX API address, set at build time (-ldflags "-X main.DefaultServer=https://api.example.in").
 var DefaultServer = ""
 
-// Config is kept in %APPDATA%\Tellex\print-helper.json. The device token is sealed for this Windows user (DPAPI).
+// Config is kept in %APPDATA%\DineX\print-helper.json (before the rename it was %APPDATA%\Tellex; the folder is moved on first start). The device token is sealed for this Windows user (DPAPI).
 type Config struct {
 	Server      string `json:"server"`
 	DeviceID    string `json:"deviceId"`
@@ -34,7 +34,19 @@ func configDir() string {
 	if err != nil {
 		d = "."
 	}
-	return filepath.Join(d, "Tellex")
+	dir := filepath.Join(d, "DineX")
+	if _, err := os.Stat(dir); err != nil {
+		// a helper installed before the rename keeps its registration: move the old settings folder over
+		if old := filepath.Join(d, "Tellex"); dirExists(old) {
+			_ = os.Rename(old, dir)
+		}
+	}
+	return dir
+}
+
+func dirExists(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && st.IsDir()
 }
 
 func configPath() string { return filepath.Join(configDir(), "print-helper.json") }
@@ -80,12 +92,12 @@ const usage = `DineX print helper %s
 
 Prints DineX KOTs and bills on this computer's printers (USB and any printer installed in Windows).
 
-  tellex-print-helper                    run (registers first if needed)
-  tellex-print-helper -register CODE     register with the code from the website (Devices → Add → Print helper)
-  tellex-print-helper -printers          list this computer's printers
-  tellex-print-helper -test "Printer"    print a test slip on a printer
-  tellex-print-helper -startup on|off    start (or not) when this Windows user signs in
-  tellex-print-helper -status            show what it is connected to
+  dinex-print-helper                    run (registers first if needed)
+  dinex-print-helper -register CODE     register with the code from the website (Devices → Add → Print helper)
+  dinex-print-helper -printers          list this computer's printers
+  dinex-print-helper -test "Printer"    print a test slip on a printer
+  dinex-print-helper -startup on|off    start (or not) when this Windows user signs in
+  dinex-print-helper -status            show what it is connected to
 `
 
 func main() {
@@ -122,7 +134,7 @@ func main() {
 		showConsole()
 		c, _, err := loadConfig()
 		if err != nil {
-			fmt.Println("Not registered. Run: tellex-print-helper -register CODE")
+			fmt.Println("Not registered. Run: dinex-print-helper -register CODE")
 			return
 		}
 		fmt.Printf("Registered as %s for %s\nServer: %s\nSettings: %s\nLog: %s\n", c.Label, c.Outlet, c.Server, configPath(), logPath())

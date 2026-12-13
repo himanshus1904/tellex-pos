@@ -40,7 +40,7 @@ try {
   const pages = ['overview', 'bills', 'day', 'dashboard', 'reports', 'ai', 'menu', 'floor', 'kitchens', 'staff', 'devices', 'team', 'customers', 'expenses', 'stock', 'payouts', 'online', 'messages', 'start', 'profile', 'settings']
   for (const k of pages) await open(owner, `/o/${oid}/${k}`, 'console-' + k)
 
-  // the Tellex admin console
+  // the DineX admin console
   const admin = watch(await (await browser.createBrowserContext()).newPage(), 'admin')
   await signIn(admin, ADMINS.shots, 'Admin')
   for (const k of ['businesses', 'signups', 'admins', 'settings']) await open(admin, `/admin/${k}`, 'admin-' + k)

@@ -35,7 +35,7 @@ data class RegisterCode(val server: String, val code: String)
  */
 @Singleton
 class DeviceStore @Inject constructor(@ApplicationContext ctx: Context) {
-    private val prefs = ctx.getSharedPreferences("tellex_device", Context.MODE_PRIVATE)
+    private val prefs = ctx.getSharedPreferences("dinex_device", Context.MODE_PRIVATE)
     private val _reg = MutableStateFlow(load())
     val registration: StateFlow<Registration?> = _reg.asStateFlow()
     val current: Registration? get() = _reg.value

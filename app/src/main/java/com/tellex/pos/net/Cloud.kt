@@ -109,7 +109,7 @@ class Cloud @Inject constructor(private val device: DeviceStore) {
         val resp = try {
             http.request(server + path) {
                 this.method = method
-                header("X-Tellex-App", appVersion)
+                header("X-DineX-App", appVersion)
                 if (auth) {
                     device.current?.let { header("Authorization", "Device ${it.token}") }
                     staffToken.token()?.let { header("X-Staff-Session", it) }
@@ -158,7 +158,7 @@ class Cloud @Inject constructor(private val device: DeviceStore) {
         val reg = device.current ?: throw ApiException(401, "DEVICE_REVOKED", L("This device is not registered.", "यह डिवाइस रजिस्टर नहीं है।"))
         try {
             http.preparePost(reg.server + path) {
-                header("X-Tellex-App", appVersion)
+                header("X-DineX-App", appVersion)
                 header("Authorization", "Device ${reg.token}")
                 staffToken.token()?.let { header("X-Staff-Session", it) }
                 header("Accept", "text/event-stream")

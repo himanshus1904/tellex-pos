@@ -10,7 +10,7 @@ const cdp = await p.createCDPSession(); await cdp.send('Network.enable')
 const sockets = []; cdp.on('Network.webSocketCreated', (e) => sockets.push(e.url))
 let oid = '', watcher
 const call = (method, path, body) => p.evaluate(async (method, path, body) => {
-  const r = await fetch(path, { method, credentials: 'include', headers: { 'X-Tellex': '1', 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
+  const r = await fetch(path, { method, credentials: 'include', headers: { 'X-DineX': '1', 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
   return { status: r.status, body: await r.json().catch(() => null) }
 }, method, path, body)
 try {

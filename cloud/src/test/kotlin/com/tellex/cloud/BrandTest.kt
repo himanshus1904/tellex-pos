@@ -28,9 +28,9 @@ class BrandTest {
     /** The old name may stay only in the legal line and in identifiers that the rename sitting changes later (packages, headers, folders). */
     @Test fun theOldNameIsNotShownAnywhere() {
         val root = listOf(File(".."), File(".")).first { File(it, "app/src/main").exists() }
-        // the print helper's settings folder keeps its name until the rename sitting (existing installs would lose their registration)
+        // the print helper still looks for its settings folder under the old name, to move a registration made before the rename
         val allowed = Regex("""Tellex Communications (Private Limited|Pvt Ltd)|filepath\.Join\(d, "Tellex"\)""")
-        // CamelCase identifiers (TellexApp), protocol names (X-Tellex...), folder and path names (Tellex/, \Tellex), file names (Tellex.kt)
+        // identifiers such as the Kotlin package (com.tellex), folder and path names (Tellex/, \Tellex) and file names (Tellex.kt) are not the product name
         val identifier = Regex("""(?<![\w.\-/\\])Tellex(?![\w\-]|\.[A-Za-z]|/|\\)""")
         val dirs = listOf("app/src/main", "cloud/src/main", "print-helper")
         val bad = dirs.flatMap { d ->

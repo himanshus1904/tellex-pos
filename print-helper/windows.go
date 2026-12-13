@@ -144,8 +144,10 @@ func setStartup(on bool) error {
 	}
 	defer k.Close()
 	if !on {
-		if err := k.DeleteValue("TellexPrintHelper"); err != nil && !errors.Is(err, registry.ErrNotExist) {
-			return err
+		for _, name := range []string{"DineXPrintHelper", "TellexPrintHelper"} { // the second is the name before the rename
+			if err := k.DeleteValue(name); err != nil && !errors.Is(err, registry.ErrNotExist) {
+				return err
+			}
 		}
 		return nil
 	}
@@ -153,14 +155,15 @@ func setStartup(on bool) error {
 	if err != nil {
 		return err
 	}
-	return k.SetStringValue("TellexPrintHelper", `"`+exe+`"`)
+	_ = k.DeleteValue("TellexPrintHelper") // an entry from before the rename would start the old program too
+	return k.SetStringValue("DineXPrintHelper", `"`+exe+`"`)
 }
 
 var instance windows.Handle
 
 // singleInstance is false when the helper is already running for this user.
 func singleInstance() bool {
-	name, _ := windows.UTF16PtrFromString(`Local\TellexPrintHelper`)
+	name, _ := windows.UTF16PtrFromString(`Local\DineXPrintHelper`)
 	h, err := windows.CreateMutex(nil, false, name)
 	if errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
 		return false

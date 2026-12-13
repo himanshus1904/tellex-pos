@@ -46,14 +46,14 @@ try {
     await snap(owner, 'colours-blue')
   })
   await t.step('a counter screen of this restaurant shows it, and follows a change live', async () => {
-    const h = { 'X-Tellex': '1', 'Content-Type': 'application/json' }
-    code = await owner.evaluate(async (oid) => (await (await fetch(`/v1/outlets/${oid}/device-codes`, { method: 'POST', credentials: 'include', headers: { 'X-Tellex': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'KITCHEN', name: 'Kitchen' }) })).json()).code, oid)
+    const h = { 'X-DineX': '1', 'Content-Type': 'application/json' }
+    code = await owner.evaluate(async (oid) => (await (await fetch(`/v1/outlets/${oid}/device-codes`, { method: 'POST', credentials: 'include', headers: { 'X-DineX': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'KITCHEN', name: 'Kitchen' }) })).json()).code, oid)
     const kds = watch(await (await browser.createBrowserContext()).newPage(), 'kitchen')
     await kds.goto(`${BASE}/pos/register?code=${code}`, { waitUntil: 'networkidle0' })
     await click(kds, 'Set up'); await kds.waitForFunction(() => location.pathname === '/kitchen', { timeout: 10000 })
     await waitVar(kds, '--brand-dark', (await owner.evaluate(async (b) => (await (await fetch(`/v1/businesses/${b}/theme`, { credentials: 'include' })).json()).tokens.primaryDark, biz)).toUpperCase())
     await sleep(1500)   // let its live connection start
-    const r = await owner.evaluate(async (b) => (await fetch(`/v1/businesses/${b}/theme`, { method: 'PUT', credentials: 'include', headers: { 'X-Tellex': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ primary: '#0A7D3E' }) })).status, biz)
+    const r = await owner.evaluate(async (b) => (await fetch(`/v1/businesses/${b}/theme`, { method: 'PUT', credentials: 'include', headers: { 'X-DineX': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ primary: '#0A7D3E' }) })).status, biz)
     if (r !== 200) throw new Error('save ' + r)
     await waitVar(kds, '--brand', '#0A7D3E')
     await snap(kds, 'colours-kitchen-green')

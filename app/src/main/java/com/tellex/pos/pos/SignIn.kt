@@ -42,7 +42,7 @@ class SignIn @Inject constructor(
      * Wrong offline PIN tries, kept on disk so closing the app does not reset them: 5 wrong locks that person out for
      * 5 minutes, and each further lock doubles it (up to an hour).
      */
-    private val tries = ctx.getSharedPreferences("tellex_pin_tries", android.content.Context.MODE_PRIVATE)
+    private val tries = ctx.getSharedPreferences("dinex_pin_tries", android.content.Context.MODE_PRIVATE)
     private class Tries(val wrong: Int, val until: Long, val locks: Int)
     private fun triesOf(id: UUID): Tries = tries.getString(id.toString(), null)?.split('|')?.takeIf { it.size == 3 }
         ?.let { runCatching { Tries(it[0].toInt(), it[1].toLong(), it[2].toInt()) }.getOrNull() } ?: Tries(0, 0, 0)

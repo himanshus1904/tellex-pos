@@ -47,7 +47,7 @@ import com.tellex.pos.ui.login.LoginScreen
 import com.tellex.pos.ui.register.OtherKindScreen
 import com.tellex.pos.ui.register.RegisterScreen
 import com.tellex.pos.ui.theme.LocalBrand
-import com.tellex.pos.ui.theme.TellexTheme
+import com.tellex.pos.ui.theme.DineXTheme
 import com.tellex.pos.ui.theme.TxColors
 import com.tellex.pos.ui.waiter.WaiterApp
 import java.util.UUID
@@ -64,7 +64,7 @@ object Routes {
 }
 
 @Composable
-fun TellexApp(vm: RootViewModel = hiltViewModel()) {
+fun DineXApp(vm: RootViewModel = hiltViewModel()) {
     val start by vm.start.collectAsState()
     val lang by vm.session.lang.collectAsState()
     val user by vm.session.user.collectAsState()
@@ -90,7 +90,7 @@ fun TellexApp(vm: RootViewModel = hiltViewModel()) {
     }
 
     CompositionLocalProvider(LocalLang provides lang) {
-      TellexTheme(theme) {
+      DineXTheme(theme) {
         Scaffold(
             snackbarHost = {
                 SnackbarHost(snack) { data ->

@@ -1,4 +1,4 @@
-module tellex/printhelper
+module dinex/printhelper
 
 go 1.26.0
 

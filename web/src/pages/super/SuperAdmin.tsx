@@ -1,4 +1,4 @@
-// Tellex super admin: every restaurant, new sign-ups, outlet plan / expiry / add-ons / limits, admins, platform settings.
+// DineX super admin: every restaurant, new sign-ups, outlet plan / expiry / add-ons / limits, admins, platform settings.
 // Every change is audited on the server.
 
 import { useState } from 'preact/hooks'

@@ -14,7 +14,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.tellex.pos"
+        applicationId = "com.tellexcommunications.dinex"
         minSdk = 26
         targetSdk = 35
         versionCode = 6

@@ -171,7 +171,7 @@ private val shapes = Shapes(
 
 /** [tokens] null = the DineX default colour. */
 @Composable
-fun TellexTheme(tokens: ThemeTokens? = null, content: @Composable () -> Unit) {
+fun DineXTheme(tokens: ThemeTokens? = null, content: @Composable () -> Unit) {
     val brand = remember(tokens) { BrandColors.from(tokens) }
     CompositionLocalProvider(LocalBrand provides brand) {
         MaterialTheme(colorScheme = remember(brand) { scheme(brand) }, typography = typography, shapes = shapes, content = content)

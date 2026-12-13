@@ -14,7 +14,7 @@ function csp(...addresses: string[]): Plugin {
     "font-src 'self'", `connect-src ${connect}`, "media-src 'self' data: blob:", "object-src 'none'", "base-uri 'none'", "form-action 'self'",
   ].join('; ')
   return {
-    name: 'tellex-csp',
+    name: 'dinex-csp',
     apply: 'build',
     transformIndexHtml: (html) => html.replace('<head>', `<head>\n    <meta http-equiv="Content-Security-Policy" content="${policy}" />`),
   }

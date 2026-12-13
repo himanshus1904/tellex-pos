@@ -7,8 +7,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.tellex.pos.pos.StaffSession
-import com.tellex.pos.ui.TellexApp
-import com.tellex.pos.ui.theme.TellexTheme
+import com.tellex.pos.ui.DineXApp
+import com.tellex.pos.ui.theme.DineXTheme
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
@@ -21,7 +21,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         // POS screens stay on during service
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        setContent { TellexTheme { TellexApp() } }
+        setContent { DineXTheme { DineXApp() } }
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
