@@ -74,7 +74,7 @@ data class CloudConfig(
             return CloudConfig(
                 dbUrl = target.jdbcUrl, dbUser = dbUser, dbPassword = dbPassword,
                 port = e["PORT"]?.toIntOrNull() ?: 8080, env = env,
-                adminPhones = e["TELLEX_ADMIN_PHONES"].orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet(),
+                adminPhones = e["TELLEX_ADMIN_PHONES"].orEmpty().split(',').mapNotNull { Phone.normalize(it.trim()) }.toSet(),   // any format: +91, spaces, 0
                 pepper = pepper,
                 otpProfileJson = e["TELLEX_OTP_PROFILE"].orEmpty(), otpKey = e["TELLEX_OTP_KEY"].orEmpty(),
                 otpSender = e["TELLEX_OTP_SENDER"].orEmpty(), otpEntity = e["TELLEX_OTP_ENTITY"].orEmpty(),

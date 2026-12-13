@@ -65,6 +65,9 @@ class HardeningTest {
         assertTrue(runCatching { CloudConfig.fromEnv(base + mapOf("TELLEX_ENV" to "test", "TELLEX_PUBLIC_URL" to "https://api.example.in")) }.isFailure)
         assertTrue(runCatching { CloudConfig.fromEnv(base + mapOf("TELLEX_ENV" to "dev", "TELLEX_PUBLIC_URL" to "https://localhost.evil.in")) }.isFailure)
         assertEquals("test", CloudConfig.fromEnv(base + mapOf("TELLEX_ENV" to "test", "TELLEX_PUBLIC_URL" to "http://localhost:8080")).env)
+        // phone lists are read in any format people type
+        val listed = CloudConfig.fromEnv(base + mapOf("TELLEX_ENV" to "test", "TELLEX_ADMIN_PHONES" to "+91 98765 43210, 09123456789", "TELLEX_TEST_PHONES" to "919876500000"))
+        assertEquals(setOf("9876543210", "9123456789"), listed.adminPhones); assertEquals(setOf("9876500000"), listed.testPhones)
         // a test server on the internet is "staging": allowed, but with real keys, and its test tools are on
         val pepper = mapOf("TELLEX_PEPPER" to "p".repeat(40), "TELLEX_PUBLIC_URL" to "https://tellex-api.example.app")
         assertTrue(runCatching { CloudConfig.fromEnv(base + mapOf("TELLEX_ENV" to "staging", "TELLEX_PUBLIC_URL" to "https://tellex-api.example.app")) }.isFailure)
