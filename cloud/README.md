@@ -87,7 +87,7 @@ The image alone: `docker build -f cloud/Dockerfile -t tellex-cloud .` from the r
 3. Point the website at it as described in `web/README.md`, "Test server without a domain".
 
 Render generates `TELLEX_PEPPER` and `TELLEX_SECRET_KEY` itself, so they never appear in the repository. Do not delete and re-create the service: a new secret key could not open the integrator keys saved under the old one.
-Use a paid instance, never a free one: a free server sleeps when idle, which would stop live screens and background jobs. The database is private; to open it from a computer, add that computer's address under the database's **Access Control**.
+Use a paid instance for the server, never a free one: a free server sleeps when idle, which would stop live screens and background jobs. The database is Render's free one, which holds 1 GB and is **deleted 30 days after it is created** (a 14-day grace period lets you upgrade it): fine for a short test, but for longer testing change its plan to a paid one in the dashboard before it expires. The database is private; to open it from a computer, add that computer's address under the database's **Access Control**.
 
 ## Test
 
