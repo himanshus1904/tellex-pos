@@ -150,6 +150,18 @@ class CloudTest {
         assertEquals(HttpStatusCode.NotFound, client.get("/../etc/passwd").status)
     }
 
+    /** The QR on the website opens the DineX app: dinex://register with the server address and the one-time code. */
+    @Test fun aDeviceCodeIsShownAsADineXLink() = run {
+        val t = login("9876543212")
+        val biz = client.post("/v1/signup") { bearer(t); jsonBody("""{"businessName":"Qr Cafe","city":"Pune","ownerName":"Q"}""") }.obj()
+        val o = biz["outlets"]!!.jsonArray[0].jsonObject.s("id")
+        val r = client.post("/v1/outlets/$o/device-codes") { bearer(t); jsonBody("""{"kind":"COUNTER","name":"Front"}""") }.obj()
+        val link = r.s("appLink")
+        // the server address is URL-encoded inside the link; the code is the typed code without its dash
+        assertTrue(link, link.startsWith("dinex://register?server=https%3A%2F%2F") && link.endsWith("&code=" + r.s("code").replace("-", "")))
+        assertTrue(r.s("webLink").contains("/pos/register?code="))
+    }
+
     /** A browser signed in before the DineX rename still carries tlx_portal and sends X-Tellex: it must keep working. */
     @Test fun theOldCookieAndHeaderNamesStillWork() = run {
         val otp = client.post("/v1/auth/otp") { jsonBody("""{"phone":"9876543211"}""") }.obj().s("testCode")
