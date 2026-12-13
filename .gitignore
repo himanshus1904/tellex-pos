@@ -30,3 +30,8 @@ print-helper/bin/
 # ---- local machine setup (paths only)
 env.sh
 .DS_Store
+
+# ---- brochure build output (the PDF itself is copied next to the project, not committed)
+brochure/shots/
+brochure/out/
+brochure/.run/

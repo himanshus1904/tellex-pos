@@ -20,7 +20,7 @@ function csp(...addresses: string[]): Plugin {
   }
 }
 
-// In development the API runs on :8080 and is proxied, so the site and the API share one origin (cookies just work).
+// In development the API runs on :8080 (or DINEX_DEV_API) and is proxied, so the site and the API share one origin (cookies just work).
 // In production VITE_API_URL points at the API (https://api.<domain>), which is on the same site as the website.
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_')
@@ -29,7 +29,7 @@ export default defineConfig(({ mode }) => {
     server: {
       port: 5173,
       proxy: {
-        '/v1': { target: 'http://localhost:8080', changeOrigin: false, ws: true },
+        '/v1': { target: process.env.DINEX_DEV_API ?? 'http://localhost:8080', changeOrigin: false, ws: true },
       },
     },
     build: { target: 'es2022', sourcemap: false }, // no public source maps
