@@ -6,7 +6,7 @@ import { useState } from 'preact/hooks'
 import { api, download, qs, requestId } from '../../api'
 import { date, dateTime, money, parsePct, pct, rupees } from '../../format'
 import type { CycleCfg, CycleOrder, PayoutFile, PayoutFileDetail, PayoutReceipt, PayoutSetup, RateCard, ReconIssue, SettleCycle } from '../../types'
-import { act, Check, confirmDialog, Empty, ErrorBox, Field, Input, Loaded, Modal, MoneyInput, PageHead, Select, Tabs, toast, useAction, useLoad } from '../../ui/kit'
+import { act, Check, confirmDialog, Empty, ErrorBox, Field, Input, Invalid, Loaded, Modal, MoneyInput, PageHead, Select, Tabs, toast, useAction, useLoad } from '../../ui/kit'
 import { useOutlet } from '../Console'
 
 type Tab = 'cycles' | 'payouts' | 'setup' | 'check'
@@ -136,8 +136,8 @@ function RecordPayout({ platform, c, today, onClose, onSaved }: { platform: stri
   const cleared = (received ?? 0) + parts.reduce<number>((s, x) => s + (x ?? 0), 0)
   const diff = cleared - c.gross
   const save = () => a.run(async () => {
-    if (received === null || received <= 0) throw new Error('Enter the amount received in the bank.')
-    if (parts.some((x) => x === null)) throw new Error('Check the deduction amounts.')
+    if (received === null || received <= 0) throw new Invalid('Enter the amount received in the bank.', 'बैंक में मिली राशि लिखें।')
+    if (parts.some((x) => x === null)) throw new Invalid('Check the deduction amounts.', 'कटौती की राशियाँ जाँचें।')
     await api.post(`${o.base}/payouts`, {
       platform, windowStart: c.start, windowEnd: c.end, receivedOn: on, received, commission, fees, gstOnFees, tds, tcs, gstByPlatform: gst95, other,
       utr: utr.trim(), note: note.trim(), expected: c.ratesMissing ? 0 : e.net, requestId: rid,
@@ -313,8 +313,8 @@ function RateCardEdit({ platform, c, today, onClose, onSaved }: { platform: stri
   const [tolPayout, setTolPayout] = useState<number | null>(c?.tolerancePerPayout ?? 1000)
   const a = useAction()
   const save = () => a.run(async () => {
-    const bps = (t: string, what: string) => { const v = parsePct(t); if (v === null) throw new Error(`Check the ${what} percentage.`); return v }
-    if (fixed === null || tolOrder === null || tolPayout === null) throw new Error('Check the amounts.')
+    const bps = (t: string, what: string) => { const v = parsePct(t); if (v === null) throw new Invalid(`Check the ${what} percentage.`, `${what} का प्रतिशत जाँचें।`); return v }
+    if (fixed === null || tolOrder === null || tolPayout === null) throw new Invalid('Check the amounts.', 'राशियाँ जाँचें।')
     await api.post(`${o.base}/payouts/rate-cards`, {
       id: c?.id ?? null, platform, effectiveFrom: from, commissionBps: bps(commission, 'commission'), commissionBase: base, commissionOnPackaging: onPack,
       paymentFeeBps: bps(pg, 'payment fee'), fixedFeePerOrder: fixed, gstOnFeesBps: bps(gstFees, 'GST on fees'), tdsBps: bps(tds, 'TDS'), tcsBps: bps(tcs, 'TCS'),

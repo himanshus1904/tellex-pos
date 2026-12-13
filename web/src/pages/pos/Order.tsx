@@ -218,8 +218,8 @@ function CancelItemModal({ item, onClose, onDone }: { item: OrderItem; onClose: 
   const a = useAction()
   const go = () => a.run(async () => {
     const r = await withApproval((approval) => api.post(`/v1/pos/items/${item.id}/cancel`, { qty, reason: reason.trim(), approval }))
-    if (r) onDone()
-  }, 'Cancelled')
+    if (r) { toast('Cancelled'); onDone() }
+  })
   return (
     <Modal title={`Cancel ${item.name}`} onClose={onClose} foot={<><button class="btn ghost" onClick={onClose}>Back</button><button class="btn danger" disabled={a.busy || !reason.trim()} onClick={() => void go()}>Cancel item</button></>}>
       {item.qty > 1 && <div class="field"><span>How many</span><div class="qty"><button onClick={() => setQty(Math.max(1, qty - 1))}>−</button><span>{qty}</span><button onClick={() => setQty(Math.min(item.qty, qty + 1))}>+</button></div></div>}
@@ -235,8 +235,8 @@ function CancelOrder({ order, onDone }: { order: OrderDto; onDone: () => void })
   const a = useAction()
   const go = () => a.run(async () => {
     const r = await withApproval((approval) => api.post(`/v1/pos/orders/${order.order.id}/cancel`, { reason: reason.trim(), approval, version: order.order.version }))
-    if (r) onDone()
-  }, 'Order cancelled')
+    if (r) { toast('Order cancelled'); onDone() }
+  })
   if (!open) return <button class="link danger" onClick={() => setOpen(true)}>Cancel this order (free the table)</button>
   return (
     <div class="stack">

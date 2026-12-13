@@ -9,7 +9,7 @@ import type { BillBrief, BillDto, DayRes, Floor, FloorTable, JobStatus, OnlineBo
 import { OnlineList, PLATFORM, StoreSwitches, useRing } from '../../ui/online'
 import { Copyright } from '../../ui/chrome'
 import { Icon } from '../../ui/icons'
-import { act, confirmDialog, Empty, ErrorBox, Field, Input, Loaded, Modal, MoneyInput, useAction, useLoad } from '../../ui/kit'
+import { act, confirmDialog, Empty, ErrorBox, Field, Input, Loaded, Modal, MoneyInput, toast, useAction, useLoad } from '../../ui/kit'
 import { DeviceGate, useDevice, withApproval } from './device'
 import { OrderScreen, TYPE_LABEL } from './Order'
 import { PayBill } from './Pay'
@@ -200,8 +200,8 @@ function VoidModal({ id, onClose, onDone }: { id: string; onClose: () => void; o
   const a = useAction()
   const go = () => a.run(async () => {
     const r = await withApproval((approval) => api.post(`/v1/pos/bills/${id}/void`, { reason: reason.trim(), reopen, approval }))
-    if (r) onDone()
-  }, 'Bill cancelled')
+    if (r) { toast('Bill cancelled'); onDone() }
+  })
   return (
     <Modal title="Cancel this bill" onClose={onClose} foot={<><button class="btn ghost" onClick={onClose}>Back</button><button class="btn danger" disabled={a.busy || !reason.trim()} onClick={() => void go()}>Cancel bill</button></>}>
       <Field label="Reason"><Input value={reason} onValue={setReason} maxLength={100} autoFocus /></Field>
@@ -232,15 +232,18 @@ function DayView() {
   const day = useLoad(() => api.get<DayRes>('/v1/pos/day'), [])
   useLive('/v1/live', ['day', 'bills'], day.reload)
   const [cash, setCash] = useState<number | null>(0)
+  // counted cash starts empty: closing right after opening must not file a shortfall by accident
+  const [counted, setCounted] = useState<number | null>(null)
   const [note, setNote] = useState('')
   const a = useAction()
   const openDay = () => a.run(() => api.post('/v1/pos/day/open', { openingCash: cash ?? 0 }).then(day.reload), 'Day started')
   const closeDay = () => a.run(async () => {
-    if (cash === null) return
+    if (counted === null) return
     if (!(await confirmDialog('Close the day?', <p>The Z report prints. Bills can't be made until the day is started again.</p>, 'Close day'))) return
-    await withApproval(() => api.post('/v1/pos/day/close', { countedCash: cash, note: note.trim() }))
+    if (!(await withApproval(() => api.post('/v1/pos/day/close', { countedCash: counted, note: note.trim() })))) return
+    toast('Day closed')
     day.reload()
-  }, 'Day closed')
+  })
   return (
     <div class="floor">
       <Loaded load={day}>{(r) => !r.current ? (
@@ -263,10 +266,10 @@ function DayView() {
           <div class="row"><button class="btn ghost" onClick={() => void act(() => api.post('/v1/pos/day/x-report'), 'X report sent to printer')}>Print X report</button></div>
           <div class="card stack">
             <h2>Close the day</h2>
-            <Field label="Cash counted in the drawer"><MoneyInput paise={cash} onPaise={setCash} /></Field>
+            <Field label="Cash counted in the drawer"><MoneyInput paise={counted} onPaise={setCounted} /></Field>
             <Field label="Note (optional)"><Input value={note} onValue={setNote} maxLength={200} /></Field>
             <ErrorBox error={a.error} />
-            <button class="btn danger" disabled={a.busy || cash === null} onClick={() => void closeDay()}>Close day & print Z report</button>
+            <button class="btn danger" disabled={a.busy || counted === null} onClick={() => void closeDay()}>Close day & print Z report</button>
           </div>
         </div>
       )}</Loaded>

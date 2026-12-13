@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { api, requestId } from '../../api'
 import { money, parsePct } from '../../format'
 import type { BillDto, Customer, Discount, OrderDto, Preview } from '../../types'
-import { ErrorBox, Field, Input, Invalid, Modal, MoneyInput, Select, useAction, useLoad } from '../../ui/kit'
+import { ErrorBox, Field, Input, Invalid, Modal, MoneyInput, Select, toast, useAction, useLoad } from '../../ui/kit'
 import { withApproval } from './device'
 
 const MODES: [string, string][] = [['CASH', 'Cash'], ['UPI', 'UPI'], ['CARD', 'Card'], ['CREDIT', 'Credit (customer account)'], ['WALLET', 'Wallet']]
@@ -97,8 +97,8 @@ export function PayBill({ billId, onClose, onPaid }: { billId: string; onClose: 
       requestId: id, approval,
       payments: rows.map((x) => ({ mode: x.mode, amount: x.amount, reference: x.reference.trim(), customerId: x.customer?.id ?? null })),
     }))
-    if (r) onPaid()
-  }, 'Paid')
+    if (r) { toast('Paid'); onPaid() }
+  })
 
   const b = bill.data
   return (

@@ -79,7 +79,7 @@ function Vouchers({ heads, canEdit }: { heads: ExpenseHead[]; canEdit: boolean }
         <span class="grow" />
         {canEdit && <button class="btn" disabled={!heads.some((h) => h.active)} onClick={() => setEdit('new')}>Add expense</button>}
       </div>
-      {canEdit && heads.length > 0 && !heads.some((h) => h.active) && <div class="warn">Add an expense head first (tab “Expense heads”).</div>}
+      {canEdit && !heads.some((h) => h.active) && <div class="warn">Add an expense head first (tab “Expense heads”).</div>}
       <Loaded load={load}>{(list) => {
         if (!list.length) return <div class="card"><Empty>No expenses in this period.</Empty></div>
         const live = list.filter((v) => !v.deleted)
