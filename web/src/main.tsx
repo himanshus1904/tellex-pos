@@ -1,4 +1,5 @@
 import { render } from 'preact'
+import './ui/px'
 import { ErrorBoundary, lazy, LocationProvider, Route, Router, useLocation } from 'preact-iso'
 import { useEffect } from 'preact/hooks'
 import './styles/index.css'
