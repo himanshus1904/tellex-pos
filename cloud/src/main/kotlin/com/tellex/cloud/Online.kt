@@ -57,12 +57,19 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 import kotlin.math.roundToLong
 
+/** TELLEX_SECRET_KEY: 32 bytes as base64, in the standard or the URL-safe alphabet, with or without "=" padding (hosts that generate secrets differ). */
+internal fun decodeSecretKey(text: String): ByteArray {
+    val bytes = try { Base64.getDecoder().decode(text.trim().replace('-', '+').replace('_', '/')) } catch (_: IllegalArgumentException) { error("TELLEX_SECRET_KEY must be base64") }
+    require(bytes.size == 32) { "TELLEX_SECRET_KEY must be 32 bytes (base64)" }
+    return bytes
+}
+
 /** Encrypts integrator secrets at rest with TELLEX_SECRET_KEY (32 bytes, base64). Dev/test derive a key from the pepper. */
 class SecretBoxServer(cfg: CloudConfig) {
     private val key: SecretKeySpec = run {
         val env = System.getenv("TELLEX_SECRET_KEY")
         val bytes = when {
-            !env.isNullOrBlank() -> Base64.getDecoder().decode(env).also { require(it.size == 32) { "TELLEX_SECRET_KEY must be 32 bytes (base64)" } }
+            !env.isNullOrBlank() -> decodeSecretKey(env)
             cfg.dev -> java.security.MessageDigest.getInstance("SHA-256").digest(("secretbox:" + cfg.pepper).toByteArray())
             else -> error("TELLEX_SECRET_KEY is required in production")
         }

@@ -26,7 +26,7 @@ Migrations in `src/main/resources/db/V*.sql` are applied on start, once each, un
 
 | Variable | Required | Meaning |
 |---|---|---|
-| `TELLEX_DB_URL`, `TELLEX_DB_USER`, `TELLEX_DB_PASSWORD` | yes | PostgreSQL. Use a **non-superuser** role, so row-level security applies. |
+| `TELLEX_DB_URL`, `TELLEX_DB_USER`, `TELLEX_DB_PASSWORD` | yes | PostgreSQL, as `jdbc:postgresql://host:5432/db` or the `postgres://user:password@host:5432/db` form that managed hosts hand out (the user and password inside it are used unless the two variables are set). Use a **non-superuser** role without `BYPASSRLS`, so row-level security applies; a `prod` or `staging` server refuses to start otherwise. A table owner is fine, because the tables are `FORCE`d. |
 | `TELLEX_PEPPER` | prod | At least 32 random characters. Mixed into OTP and token hashes. |
 | `TELLEX_SECRET_KEY` | prod | 32 bytes, base64. Encrypts integrator API secrets at rest. **Losing it means restaurants re-enter their integrator keys.** |
 | `TELLEX_ENV` | | `prod` (default). `staging`: a test server on the internet (real keys required; without an SMS provider the sign-in code is shown on screen; the website shows "Test server"; the Test integrator sends pretend online orders). Without an SMS provider it needs `TELLEX_TEST_PHONES` (comma-separated testers' mobiles; Tellex admins are always allowed) and refuses everyone else. **Never use a staging server for real restaurants.** `dev` / `test`: this computer only (a public `TELLEX_PUBLIC_URL` is refused). |
@@ -77,6 +77,17 @@ The backup service (`deploy/backup.Dockerfile`, `deploy/backup.sh`) runs `pg_dum
 Point the `api.` DNS record at the server before the first start, so Caddy can get the certificate. Health check: `GET /healthz` answers `ok`.
 
 The image alone: `docker build -f cloud/Dockerfile -t tellex-cloud .` from the repository root (it builds with `TELLEX_CLOUD_ONLY=1`, which leaves the Android app out of the Gradle build).
+
+## Test server on Render
+
+`render.yaml` describes a test (staging) server: the API as a Docker service and a PostgreSQL 16 database, both in Singapore, which is the closest Render region to India. It needs no domain and no SMS provider.
+
+1. In the Render dashboard choose **New → Blueprint**, pick this repository and fill the values it asks for: `TELLEX_TEST_PHONES` (the testers' mobiles; the server will not start with none), `TELLEX_ADMIN_PHONES`, `TELLEX_WEB_URL` (the website's address) and `TELLEX_PUBLIC_URL` (type any https address for now).
+2. After the first deploy, Render shows the service's own `https://….onrender.com` address (it can carry a random suffix). Set `TELLEX_PUBLIC_URL` to it and redeploy.
+3. Point the website at it as described in `web/README.md`, "Test server without a domain".
+
+Render generates `TELLEX_PEPPER` and `TELLEX_SECRET_KEY` itself, so they never appear in the repository. Do not delete and re-create the service: a new secret key could not open the integrator keys saved under the old one.
+Use a paid instance, never a free one: a free server sleeps when idle, which would stop live screens and background jobs. The database is private; to open it from a computer, add that computer's address under the database's **Access Control**.
 
 ## Test
 

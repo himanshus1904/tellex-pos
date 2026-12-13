@@ -281,6 +281,7 @@ object Server
 fun main() {
     val cfg = CloudConfig.fromEnv()
     val app = CloudApp(cfg)
+    app.db.requireRowSecurity(strict = cfg.env == "prod" || cfg.env == "staging")
     app.db.migrate()
     val bg = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
     app.jobs.start(bg)

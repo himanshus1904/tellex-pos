@@ -67,8 +67,12 @@ data class CloudConfig(
             if ((env == "dev" || env == "test") && public.isNotBlank() && !Regex("^https?://(localhost|127\\.0\\.0\\.1)(:\\d+)?(/.*)?$").matches(public))
                 error("TELLEX_ENV=$env is only for this computer, but TELLEX_PUBLIC_URL is $public. Use TELLEX_ENV=prod on a server (or staging for a test server).")
             val pepper = e["TELLEX_PEPPER"]?.takeIf { it.length >= 32 } ?: if (env == "prod" || env == "staging") error("TELLEX_PEPPER must be at least 32 characters") else "dev-pepper-not-for-production-0000000000"
+            val target = DbAddress.parse(req("TELLEX_DB_URL"))
+            // TELLEX_DB_USER / TELLEX_DB_PASSWORD win when set; otherwise the user and password inside a postgres:// address are used
+            val dbUser = e["TELLEX_DB_USER"]?.takeIf { it.isNotBlank() } ?: target.user ?: error("Missing environment variable TELLEX_DB_USER")
+            val dbPassword = e["TELLEX_DB_PASSWORD"]?.takeIf { it.isNotEmpty() } ?: target.password.orEmpty()
             return CloudConfig(
-                dbUrl = req("TELLEX_DB_URL"), dbUser = req("TELLEX_DB_USER"), dbPassword = e["TELLEX_DB_PASSWORD"].orEmpty(),
+                dbUrl = target.jdbcUrl, dbUser = dbUser, dbPassword = dbPassword,
                 port = e["PORT"]?.toIntOrNull() ?: 8080, env = env,
                 adminPhones = e["TELLEX_ADMIN_PHONES"].orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet(),
                 pepper = pepper,
@@ -86,6 +90,41 @@ data class CloudConfig(
     }
 }
 
+/** Where to connect, and (when the address carries them) as whom. */
+data class DbTarget(val jdbcUrl: String, val user: String?, val password: String?)
+
+object DbAddress {
+    private const val BAD = "TELLEX_DB_URL must look like jdbc:postgresql://host:5432/database or postgres://user:password@host:5432/database"
+
+    /**
+     * Accepts the JDBC form, or the postgres://user:password@host:port/database form that managed hosts hand out (the JDBC driver
+     * does not read user and password from an address). The address holds a password, so no error ever repeats it.
+     */
+    fun parse(raw: String): DbTarget {
+        val s = raw.trim()
+        if (s.startsWith("jdbc:postgresql:")) return DbTarget(s, null, null)
+        if (!Regex("^postgres(ql)?://", RegexOption.IGNORE_CASE).containsMatchIn(s)) error(BAD)
+        val u = try { java.net.URI(s) } catch (_: java.net.URISyntaxException) { error(BAD) }
+        val host = u.host?.takeIf { it.isNotBlank() } ?: error(BAD)
+        val database = u.path.orEmpty().trimStart('/').takeIf { it.isNotBlank() && '/' !in it } ?: error(BAD)
+        val port = u.port.takeIf { it > 0 } ?: 5432
+        val info = u.userInfo                               // already percent-decoded
+        val user = info?.substringBefore(':')?.takeIf { it.isNotEmpty() }
+        val password = if (info != null && ':' in info) info.substringAfter(':') else null
+        val query = u.rawQuery?.takeIf { it.isNotBlank() }
+        return DbTarget("jdbc:postgresql://$host:$port/$database" + (query?.let { "?$it" } ?: ""), user, password)
+    }
+}
+
+/** Superusers and roles with BYPASSRLS skip every row-level-security policy, which would let one restaurant read another's data. */
+object RoleCheck {
+    fun problem(user: String, superuser: Boolean, bypassRls: Boolean): String? = when {
+        superuser -> "The database user \"$user\" is a superuser, so row-level security does not apply to it and restaurants' data would not be kept apart."
+        bypassRls -> "The database user \"$user\" has BYPASSRLS, so row-level security does not apply to it and restaurants' data would not be kept apart."
+        else -> null
+    }
+}
+
 /** Who a request acts as; becomes the row-level-security context of its transaction. */
 data class Scope(val accountId: UUID? = null, val outletId: UUID? = null, val admin: Boolean = false, val businessId: UUID? = null) {
     companion object { val SYSTEM = Scope(admin = true) }
@@ -100,6 +139,22 @@ class Db(cfg: CloudConfig) {
         connectionTimeout = 10_000; validationTimeout = 3_000; leakDetectionThreshold = 60_000
         poolName = "tellex"
     })
+
+    /**
+     * Refuses to go on (when [strict]; otherwise logs a warning) if the database user bypasses row-level security.
+     * Tables are FORCE'd, so the table owner is fine; a superuser or BYPASSRLS role is not. Run before the first migration.
+     */
+    fun requireRowSecurity(strict: Boolean) {
+        val problem = ds.connection.use { c ->
+            c.createStatement().use { st ->
+                st.executeQuery("SELECT current_user, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user").use { r ->
+                    if (r.next()) RoleCheck.problem(r.getString(1), r.getBoolean(2), r.getBoolean(3)) else "Could not read the database user's rights."
+                }
+            }.also { c.rollback() }
+        } ?: return
+        if (strict) error("$problem Connect as an ordinary role instead (see cloud/README.md, Deploy).")
+        log.warn("$problem (allowed here because this is not a production or staging server)")
+    }
 
     /** Applies db/V*.sql once each, in order, inside one transaction per file. */
     fun migrate() {
