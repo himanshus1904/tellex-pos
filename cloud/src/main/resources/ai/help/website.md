@@ -1,4 +1,4 @@
-# The Tellex website and who can use it
+# The DineX website and who can use it
 keywords: website, admin, owner, manager, accountant, login, access, team, website access, roles, browser, computer, remote, multiple outlets, वेबसाइट, मालिक, मैनेजर
 
 ## What is on the website

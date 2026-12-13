@@ -25,7 +25,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * The live connection to Tellex: a ping names what changed ("floor", "kitchen", "bills", "menu", "print", "day") and
+ * The live connection to DineX: a ping names what changed ("floor", "kitchen", "bills", "menu", "print", "day") and
  * screens re-read it. Pings carry no data, so after every (re)connect [changes] also says "all" and screens refresh.
  * Reconnects on its own with back-off; [connected] drives the online / offline badge together with [Cloud.online].
  */
@@ -74,7 +74,7 @@ class Live @Inject constructor(private val cloud: Cloud, private val device: Dev
                 _connected.value = false
                 throw e
             } catch (e: Exception) {
-                Log.i("Tellex", "live: ${e.javaClass.simpleName}")
+                Log.i("DineX", "live: ${e.javaClass.simpleName}")
             }
             _connected.value = false
             delay(backoff)

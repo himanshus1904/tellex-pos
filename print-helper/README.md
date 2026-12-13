@@ -1,6 +1,6 @@
-# Tellex print helper (Windows)
+# DineX print helper (Windows)
 
-A small Windows program that prints Tellex KOTs, bills and slips on the printers installed on its computer: USB thermal printers above all, and any printer Windows can print to. It can also open the cash drawer wired to the printer.
+A small Windows program that prints DineX KOTs, bills and slips on the printers installed on its computer: USB thermal printers above all, and any printer Windows can print to. It can also open the cash drawer wired to the printer.
 
 ## How it works
 - The cloud renders every job to ESC/POS bytes at the printer's paper width. The helper claims its jobs (`POST /v1/print/claim`), hands the bytes to the Windows spooler unchanged (RAW, or XPS_PASS for XPS-only drivers), and reports printed or failed (`POST /v1/print/{id}/done`).

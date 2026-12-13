@@ -157,7 +157,7 @@ internal object Docs {
     }
 
     fun testPage(printerName: String, paperMm: Int): ReceiptDoc = DocBuilder()
-        .center("TELLEX POS", 2, true).center("Printer test", 1, true).hr()
+        .center(com.tellex.pos.core.Brand.PRODUCT.uppercase(), 2, true).center("Printer test", 1, true).hr()
         .lr("Printer", printerName).lr("Paper", "${paperMm}mm").lr("Rupee", "₹1,25,000.00")
         .text("हिंदी: पनीर टिक्का, दाल मखनी").hr()
         .center("If you can read this, printing works!", 0, true).build()

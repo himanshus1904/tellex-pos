@@ -1,8 +1,8 @@
 package com.tellex.pos.core
 
 /**
- * Everything Tellex may want to change without touching app logic.
- * Account Manager numbers are placeholders until Tellex confirms them.
+ * Everything DineX may want to change without touching app logic.
+ * Account Manager numbers are placeholders until DineX confirms them.
  */
 object BrandConfig {
     const val ACCOUNT_MANAGER_WHATSAPP = "919887345575"      // country code + number, digits only
@@ -10,7 +10,7 @@ object BrandConfig {
     const val ACCOUNT_MANAGER_CALL_DISPLAY = "+91 90990 70474"
     const val ACCOUNT_MANAGER_WHATSAPP_DISPLAY = "+91 98873 45575"
 
-    /** Tellex Cloud address shown by default when turning the cloud on (blank until the domain is decided). */
+    /** DineX Cloud address shown by default when turning the cloud on (blank until the domain is decided). */
     const val CLOUD_URL = ""
 
     const val TRIAL_DAYS = 7
@@ -19,7 +19,7 @@ object BrandConfig {
 
     /**
      * Public keys that may sign activation keys, by key number (X.509 SubjectPublicKeyInfo, base64).
-     * The private halves live only with Tellex (TellexPOS/keys/, used by tools/license-manager.html).
+     * The private halves live only with DineX (TellexPOS/keys/, used by tools/license-manager.html).
      * To rotate: create key #2 in the License Manager, add it here, ship an update. Never remove a key
      * while restaurants still use activation keys signed by it.
      */

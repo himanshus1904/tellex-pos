@@ -52,6 +52,7 @@ import com.tellex.pos.ui.AppEvents
 import com.tellex.pos.ui.BaseViewModel
 import com.tellex.pos.ui.components.BigButton
 import com.tellex.pos.ui.components.BtnKind
+import com.tellex.pos.ui.theme.LocalBrand
 import com.tellex.pos.ui.theme.TxColors
 import com.tellex.pos.ui.tr
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -150,8 +151,8 @@ fun AskAiTab(vm: AskAiViewModel = hiltViewModel()) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp), state = list, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (turns.isEmpty()) item {
                 Column(Modifier.padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(tr(L("Ask about sales, bills, items, cash or the kitchen, or how to do something in Tellex. Hindi, English or Hinglish.",
-                        "बिक्री, बिल, आइटम, कैश या किचन के बारे में पूछें, या Tellex में कोई काम कैसे करें। हिंदी, English या Hinglish।")), color = TxColors.Muted)
+                    Text(tr(L("Ask about sales, bills, items, cash or the kitchen, or how to do something in DineX. Hindi, English or Hinglish.",
+                        "बिक्री, बिल, आइटम, कैश या किचन के बारे में पूछें, या DineX में कोई काम कैसे करें। हिंदी, English या Hinglish।")), color = TxColors.Muted)
                     SUGGEST.forEach { s -> val q = tr(s); AssistChip(onClick = { vm.ask(q) }, label = { Text(q) }) }
                 }
             }
@@ -170,7 +171,7 @@ fun AskAiTab(vm: AskAiViewModel = hiltViewModel()) {
 private fun TurnView(t: AiTurn, rate: (Int) -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-            Text(t.question, color = Color.White, modifier = Modifier.widthIn(max = 560.dp).clip(RoundedCornerShape(12.dp)).background(TxColors.Brand).padding(10.dp))
+            Text(t.question, color = LocalBrand.current.onPrimary, modifier = Modifier.widthIn(max = 560.dp).clip(RoundedCornerShape(12.dp)).background(LocalBrand.current.primary).padding(10.dp))
         }
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (t.steps.isNotEmpty()) Text(t.steps.joinToString("   ") { it.second }, color = TxColors.Muted, style = MaterialTheme.typography.bodySmall)

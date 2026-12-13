@@ -6,6 +6,13 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
+import com.tellex.pos.cloudproto.ThemeTokens
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -16,13 +23,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 object TxColors {
-    // Tellex blue (v2.3). Every text/background pair below is checked for WCAG AA (4.5:1) contrast:
-    // white on Brand 6.7, Muted on Paper 5.5, Pay on PaySoft 4.9, Running on RunningSoft 4.6, Info on InfoSoft 4.7.
+    // The fixed colours: neutrals, statuses and the chart palette. They never change with the restaurant's colour
+    // (the brand family lives in [BrandColors] and is read through [LocalBrand]).
+    // Every text/background pair below is checked for WCAG AA (4.5:1) contrast:
+    // Muted on Paper 5.5, Pay on PaySoft 4.9, Running on RunningSoft 4.6, Info on InfoSoft 4.7.
     // Red is reserved for errors, voids and cancellations (Danger) so it always means "something went wrong".
-    val Brand = Color(0xFF1D4ED8)
-    val BrandBright = Color(0xFF3B82F6)
-    val BrandDark = Color(0xFF0B1F4B)
-    val BrandSoft = Color(0xFFE8EFFE)
     val Ink = Color(0xFF0F172A)
     val Muted = Color(0xFF5B6475)
     val Paper = Color(0xFFF4F6FB)
@@ -40,18 +45,75 @@ object TxColors {
     val Veg = Color(0xFF1E8E3E)
     val NonVeg = Color(0xFF8B3A0E)
 
-    /** Top bar: deep navy where the title sits, into royal blue on the right. */
-    val BarGradient = androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(BrandDark, Color(0xFF1E40AF), Color(0xFF2563EB)))
-
     /** Chart series, in fixed order (validated for colour-blind separation). Payment modes map to these by entity, never by rank. */
     val Series = listOf(Color(0xFF1D4ED8), Color(0xFFF47230), Color(0xFF00B894), Color(0xFFF2A600), Color(0xFFEE7FAC), Color(0xFF008A17))
 }
 
-private val scheme = lightColorScheme(
-    primary = TxColors.Brand,
+/**
+ * The restaurant's colour as Compose colours. The server derives every shade from the one colour the owner picked
+ * ([ThemeTokens]); this only parses them, so the app and the website can never disagree. A set that cannot be read
+ * falls back to the DineX purple, so a bad value can never blank the screen.
+ */
+@Immutable
+class BrandColors(
+    /** Fills: buttons, top bars. */
+    val primary: Color,
+    /** Text and icons on [primary]. */
+    val onPrimary: Color,
+    /** The colour used as text, an icon or a border on white and paper. */
+    val primaryText: Color,
+    /** The dark shade (top bars). */
+    val primaryDark: Color,
+    val onPrimaryDark: Color,
+    /** Soft tint: selected rows and chips. */
+    val primarySoft: Color,
+    val primaryMid: Color,
+    val primaryBright: Color,
+) {
+    /** Top bar: the dark shade, lifting very slightly toward the colour on the right (text stays readable all along). */
+    val barGradient: Brush = Brush.horizontalGradient(listOf(primaryDark, lerp(primaryDark, primary, 0.18f)))
+
+    /** Non-peak chart columns: a light step of the colour (the website's --brand-col). */
+    val column: Color = lerp(Color.White, primary, 0.45f)
+
+    companion object {
+        /** DineX purple. Equal to the website's default set (guarded by BrandColorsTest). */
+        val DEFAULT_TOKENS = ThemeTokens(
+            primary = "#8852FB", onPrimary = "#FFFFFF", primaryText = "#8047F0", primaryDark = "#331767", onPrimaryDark = "#FFFFFF",
+            primarySoft = "#F0EEFF", primaryMid = "#773CE6", primaryBright = "#9976FD",
+        )
+        val Default: BrandColors by lazy { parse(DEFAULT_TOKENS)!! }
+
+        /** null (no colour chosen) or an unreadable set gives the default. */
+        fun from(t: ThemeTokens?): BrandColors = (t?.let { parse(it) }) ?: Default
+
+        /** "#RRGGBB" only; anything else is not a colour. */
+        fun hex(s: String): Color? {
+            if (s.length != 7 || s[0] != '#') return null
+            val v = s.substring(1).toIntOrNull(16) ?: return null
+            if (s.substring(1).any { it !in '0'..'9' && it !in 'A'..'F' && it !in 'a'..'f' }) return null
+            return Color(red = (v shr 16) and 0xFF, green = (v shr 8) and 0xFF, blue = v and 0xFF)
+        }
+
+        private fun parse(t: ThemeTokens): BrandColors? {
+            val all = listOf(t.primary, t.onPrimary, t.primaryText, t.primaryDark, t.onPrimaryDark, t.primarySoft, t.primaryMid, t.primaryBright).map { hex(it) ?: return null }
+            return BrandColors(all[0], all[1], all[2], all[3], all[4], all[5], all[6], all[7])
+        }
+    }
+}
+
+val LocalBrand = staticCompositionLocalOf { BrandColors.Default }
+
+/**
+ * Material's own colour roles follow the restaurant's colour too. `primary` is the text-safe shade ([BrandColors.primaryText]),
+ * because Material draws text buttons, focused field labels, switches and progress bars with it, and those sit on white;
+ * white on that shade is readable by construction. Our own filled buttons and bars use [BrandColors.primary] directly.
+ */
+private fun scheme(b: BrandColors) = lightColorScheme(
+    primary = b.primaryText,
     onPrimary = Color.White,
-    primaryContainer = TxColors.BrandSoft,
-    onPrimaryContainer = TxColors.BrandDark,
+    primaryContainer = b.primarySoft,
+    onPrimaryContainer = b.primaryDark,
     secondary = TxColors.Pay,
     onSecondary = Color.White,
     secondaryContainer = TxColors.PaySoft,
@@ -107,7 +169,11 @@ private val shapes = Shapes(
     extraLarge = RoundedCornerShape(20.dp),
 )
 
+/** [tokens] null = the DineX default colour. */
 @Composable
-fun TellexTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = scheme, typography = typography, shapes = shapes, content = content)
+fun TellexTheme(tokens: ThemeTokens? = null, content: @Composable () -> Unit) {
+    val brand = remember(tokens) { BrandColors.from(tokens) }
+    CompositionLocalProvider(LocalBrand provides brand) {
+        MaterialTheme(colorScheme = remember(brand) { scheme(brand) }, typography = typography, shapes = shapes, content = content)
+    }
 }

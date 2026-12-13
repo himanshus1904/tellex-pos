@@ -21,7 +21,7 @@ data class CloudConfig(
     val port: Int = 8080,
     /** dev / test print OTPs to the log instead of sending them. Never "dev" in production. */
     val env: String = "prod",
-    /** Phone numbers of Tellex staff who can open the admin console. */
+    /** Phone numbers of DineX staff who can open the admin console. */
     val adminPhones: Set<String> = emptySet(),
     /** Secret mixed into OTP and token hashes so a stolen database alone cannot verify guesses. */
     val pepper: String,
@@ -31,7 +31,7 @@ data class CloudConfig(
     val otpSender: String = "",
     val otpEntity: String = "",
     val otpTemplateId: String = "",
-    val otpText: String = "{otp} is your Tellex POS login code. It expires in 5 minutes.",
+    val otpText: String = "{otp} is your DineX login code. It expires in 5 minutes.",
     /** Public address of this server, used in links (e.g. https://pos.example.in). */
     val publicUrl: String = "",
     /** Address of the website (e.g. https://app.example.in); used in device registration links. */
@@ -40,7 +40,7 @@ data class CloudConfig(
     val webOrigins: Set<String> = emptySet(),
     /** Database connections this server keeps open (TELLEX_DB_POOL). Keep the total of all servers under Postgres' max_connections. */
     val dbPool: Int = 16,
-    /** A test server without SMS shows sign-in codes on screen, so only these invited numbers (and Tellex admins) may sign in. */
+    /** A test server without SMS shows sign-in codes on screen, so only these invited numbers (and DineX admins) may sign in. */
     val testPhones: Set<String> = emptySet(),
 ) {
     /** Every origin that may call the API from a browser with credentials. */
@@ -79,7 +79,7 @@ data class CloudConfig(
                 otpProfileJson = e["TELLEX_OTP_PROFILE"].orEmpty(), otpKey = e["TELLEX_OTP_KEY"].orEmpty(),
                 otpSender = e["TELLEX_OTP_SENDER"].orEmpty(), otpEntity = e["TELLEX_OTP_ENTITY"].orEmpty(),
                 otpTemplateId = e["TELLEX_OTP_TEMPLATE_ID"].orEmpty(),
-                otpText = e["TELLEX_OTP_TEXT"]?.takeIf { "{otp}" in it } ?: "{otp} is your Tellex POS login code. It expires in 5 minutes.",
+                otpText = e["TELLEX_OTP_TEXT"]?.takeIf { "{otp}" in it } ?: "{otp} is your DineX login code. It expires in 5 minutes.",
                 publicUrl = e["TELLEX_PUBLIC_URL"].orEmpty().trimEnd('/'),
                 webUrl = e["TELLEX_WEB_URL"].orEmpty().trimEnd('/'),
                 dbPool = e["TELLEX_DB_POOL"]?.toIntOrNull()?.coerceIn(4, 200) ?: 16,

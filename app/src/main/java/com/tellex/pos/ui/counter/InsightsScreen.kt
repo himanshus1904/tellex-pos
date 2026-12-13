@@ -70,6 +70,7 @@ import com.tellex.pos.ui.components.EmptyState
 import com.tellex.pos.ui.components.InfoRow
 import com.tellex.pos.ui.components.SectionCard
 import com.tellex.pos.ui.components.TxTopBar
+import com.tellex.pos.ui.theme.LocalBrand
 import com.tellex.pos.ui.theme.TxColors
 import com.tellex.pos.ui.tr
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -236,13 +237,14 @@ private fun Shares(parts: List<Triple<String, Long, Color>>) {
 private fun HourBars(d: DashboardV2) {
     if (d.hourly.isEmpty()) { Text(tr(L("No sales yet.", "अभी कोई बिक्री नहीं।")), color = TxColors.Muted); return }
     val max = d.hourly.maxOf { it.sales }.coerceAtLeast(1)
+    val brand = LocalBrand.current
     val peaks = d.hourly.filter { it.peak }.joinToString { "%02d:00 %s".format(it.hour, Money.format(it.sales)) }
     Canvas(Modifier.fillMaxWidth().height(120.dp).semantics { contentDescription = "Sales by hour. Peaks: $peaks" }) {
         val slot = size.width / d.hourly.size
         val bw = (slot * 0.66f).coerceAtMost(26.dp.toPx())
         d.hourly.forEachIndexed { i, h ->
             val bh = size.height * h.sales / max
-            if (bh > 0) drawRoundRect(if (h.peak) Color(0xFF1D4ED8) else Color(0xFF9DB8F2), Offset(slot * i + (slot - bw) / 2, size.height - bh), Size(bw, bh),
+            if (bh > 0) drawRoundRect(if (h.peak) brand.primary else brand.column, Offset(slot * i + (slot - bw) / 2, size.height - bh), Size(bw, bh),
                 CornerRadius(4.dp.toPx(), 4.dp.toPx()))
         }
         drawLine(Color(0xFFC5CEDB), Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())

@@ -51,6 +51,7 @@ import com.tellex.pos.ui.components.SectionCard
 import com.tellex.pos.ui.components.StatusPill
 import com.tellex.pos.ui.components.TxField
 import com.tellex.pos.ui.components.TxTopBar
+import com.tellex.pos.ui.theme.LocalBrand
 import com.tellex.pos.ui.theme.TxColors
 import com.tellex.pos.ui.tr
 
@@ -67,7 +68,7 @@ fun BillScreen(nav: NavHostController, vm: BillViewModel = hiltViewModel()) {
 
     Column(Modifier.fillMaxSize()) {
         TxTopBar(tr(L("Bill", "बिल")) + if (title.isNotBlank()) " · $title" else "", onBack = { nav.popBackStack() }) {
-            if (mode == BillMode.PRINTED) TextButton(vm::reprint) { Text(tr(L("Reprint", "फिर से प्रिंट")), color = androidx.compose.ui.graphics.Color.White) }
+            if (mode == BillMode.PRINTED) TextButton(vm::reprint) { Text(tr(L("Reprint", "फिर से प्रिंट")), color = LocalBrand.current.onPrimaryDark) }
         }
         if (mode == BillMode.OFFLINE) Text(
             tr(L("No internet: this bill is saved and printed on this counter, and sent later. Cash, card or UPI only.",

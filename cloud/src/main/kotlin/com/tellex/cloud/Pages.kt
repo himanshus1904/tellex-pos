@@ -98,7 +98,8 @@ class BillPage(private val db: Db) {
             sb.append("<p class=\"m c\">After paying, show the payment to the cashier.</p>")
         }
         if (p.footer.isNotBlank()) sb.append("<p class=\"m c\">${esc(p.footer)}</p>")
-        sb.append("<p class=\"m c small\">This is a copy of your bill.</p></main></body></html>")
+        sb.append("<p class=\"m c small\">This is a copy of your bill.</p>")
+        sb.append("<p class=\"m c small\">${esc(com.tellex.pos.core.Brand.poweredBy())}</p></main></body></html>")
         return sb.toString()
     }
 }

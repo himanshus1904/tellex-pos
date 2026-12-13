@@ -36,7 +36,7 @@ data class BillPreview(
 )
 
 /**
- * Who is at the till for a bill: a staff member on a device, or Tellex itself for an online order ([staffId] null).
+ * Who is at the till for a bill: a staff member on a device, or DineX itself for an online order ([staffId] null).
  * [authorize] asks for a permission (with a manager's approval where the device allows one).
  */
 internal class Till(
@@ -48,7 +48,7 @@ internal class Till(
 internal fun tillOf(devices: Devices, who: Who) =
     Till(who.outletId, who.businessId, who.staffId, (who as? Who.OnDevice)?.c?.dev?.id, who.actor) { p, a -> authorize(devices, who, p, a) }
 
-/** Tellex itself (auto-accept, a rider picking up an order). It is never allowed anything that needs a manager. */
+/** DineX itself (auto-accept, a rider picking up an order). It is never allowed anything that needs a manager. */
 internal fun systemTill(outlet: UUID, business: UUID, name: String) =
     Till(outlet, business, null, null, Actor(businessId = business, outletId = outlet, name = name)) { p, _ ->
         rule("${p.label.en} needs a manager.", "${p.label.hi} के लिए मैनेजर चाहिए।")

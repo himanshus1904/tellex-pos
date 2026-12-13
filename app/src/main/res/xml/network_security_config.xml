@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The app talks to the Tellex cloud over HTTPS only. Network printers use raw TCP, which this does not affect. -->
+<!-- The app talks to the DineX cloud over HTTPS only. Network printers use raw TCP, which this does not affect. -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false">
         <trust-anchors><certificates src="system" /></trust-anchors>

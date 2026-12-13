@@ -56,8 +56,10 @@ import com.tellex.pos.ui.T
 import com.tellex.pos.ui.components.BigButton
 import com.tellex.pos.ui.components.BtnKind
 import com.tellex.pos.ui.components.ChoiceRow
+import com.tellex.pos.ui.components.CopyrightLine
 import com.tellex.pos.ui.components.EmptyState
 import com.tellex.pos.ui.components.PinPad
+import com.tellex.pos.ui.theme.LocalBrand
 import com.tellex.pos.ui.theme.TxColors
 import com.tellex.pos.ui.tr
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -102,7 +104,7 @@ fun LoginScreen(onLang: (Lang) -> Unit, vm: LoginViewModel = hiltViewModel()) {
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Image(painterResource(R.drawable.tellex_logo), "Tellex", Modifier.height(48.dp).padding(end = 12.dp), contentScale = ContentScale.Fit)
+            Image(painterResource(R.drawable.dinex_logo), "DineX", Modifier.height(48.dp).padding(end = 12.dp), contentScale = ContentScale.Fit)
             Column(Modifier.weight(1f)) {
                 Text(reg?.outletName.orEmpty(), style = MaterialTheme.typography.titleMedium, maxLines = 1)
                 Text(reg?.label.orEmpty() + if (offline) " · " + tr(L("No internet", "इंटरनेट नहीं")) else "", style = MaterialTheme.typography.bodyMedium,
@@ -110,7 +112,7 @@ fun LoginScreen(onLang: (Lang) -> Unit, vm: LoginViewModel = hiltViewModel()) {
             }
             ChoiceRow(listOf(Lang.EN to "English", Lang.HI to "हिंदी"), lang, onLang)
         }
-        BoxWithConstraints(Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val wide = maxWidth > 700.dp
             val list: @Composable (Modifier) -> Unit = { m ->
                 Column(m.padding(16.dp)) {
@@ -145,19 +147,21 @@ fun LoginScreen(onLang: (Lang) -> Unit, vm: LoginViewModel = hiltViewModel()) {
             if (wide) Row(Modifier.fillMaxSize()) { list(Modifier.weight(1.2f)); pad(Modifier.weight(1f)) }
             else if (selected == null) list(Modifier.fillMaxSize()) else pad(Modifier.fillMaxSize())
         }
+        CopyrightLine()
     }
 }
 
 @Composable
 private fun PersonTile(u: Person, selected: Boolean, onClick: () -> Unit) {
+    val brand = LocalBrand.current
     Surface(
         onClick = onClick, shape = MaterialTheme.shapes.large,
-        color = if (selected) TxColors.BrandSoft else TxColors.Surface,
-        border = BorderStroke(if (selected) 2.5.dp else 1.dp, if (selected) TxColors.Brand else TxColors.Line),
+        color = if (selected) brand.primarySoft else TxColors.Surface,
+        border = BorderStroke(if (selected) 2.5.dp else 1.dp, if (selected) brand.primaryText else TxColors.Line),
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(64.dp).clip(CircleShape).background(roleColor(u.role)), contentAlignment = Alignment.Center) {
-                Text(u.name.trim().take(1).uppercase(), style = MaterialTheme.typography.headlineMedium, color = Color.White)
+            Box(Modifier.size(64.dp).clip(CircleShape).background(roleColor(u.role, brand)), contentAlignment = Alignment.Center) {
+                Text(u.name.trim().take(1).uppercase(), style = MaterialTheme.typography.headlineMedium, color = if (u.role == Role.OWNER) brand.onPrimary else Color.White)
             }
             Spacer(Modifier.height(8.dp))
             Text(u.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, textAlign = TextAlign.Center)
@@ -166,4 +170,4 @@ private fun PersonTile(u: Person, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
-private fun roleColor(r: Role) = when (r) { Role.OWNER -> TxColors.Brand; Role.ADMIN -> TxColors.Info; Role.CASHIER -> TxColors.Pay; Role.WAITER -> TxColors.Running }
+private fun roleColor(r: Role, brand: com.tellex.pos.ui.theme.BrandColors) = when (r) { Role.OWNER -> brand.primary; Role.ADMIN -> TxColors.Info; Role.CASHIER -> TxColors.Pay; Role.WAITER -> TxColors.Running }

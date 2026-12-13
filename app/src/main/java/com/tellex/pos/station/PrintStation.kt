@@ -72,7 +72,7 @@ class PrintStation @Inject constructor(
         printing.withLock {
             repeat(10) {   // at most 10 rounds of 10 jobs, then wait for the next ping
                 val jobs = try { api.claim() } catch (e: CancellationException) { throw e } catch (e: NetworkException) { return } catch (e: Exception) {
-                    Log.w("Tellex", "print claim failed", e); return
+                    Log.w("DineX", "print claim failed", e); return
                 }
                 if (jobs.isEmpty()) return
                 jobs.forEach { printJob(it) }

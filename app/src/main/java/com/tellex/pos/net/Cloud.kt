@@ -52,7 +52,7 @@ class NetworkException(cause: Throwable? = null) : PosError(
 fun interface StaffToken { fun token(): String? }
 
 /**
- * Every call this app makes to Tellex. Adds the device token (and the signed-in staff member's session), turns the
+ * Every call this app makes to DineX. Adds the device token (and the signed-in staff member's session), turns the
  * cloud's errors into [ApiException]s and lost connections into [NetworkException]s, and keeps [online] up to date.
  */
 @Singleton
@@ -124,7 +124,7 @@ class Cloud @Inject constructor(private val device: DeviceStore) {
         }
         val text = try { resp.bodyAsText() } catch (e: CancellationException) { throw e } catch (e: Exception) { _online.value = false; throw NetworkException(e) }
         val status = resp.status.value
-        // a proxy or captive portal answering instead of Tellex (hotel / mall Wi-Fi login pages) is "no internet" too
+        // a proxy or captive portal answering instead of DineX (hotel / mall Wi-Fi login pages) is "no internet" too
         val looksLikeOurs = resp.headers["Content-Type"]?.startsWith("application/json") == true
         if (status in 500..599 && !looksLikeOurs || (status in 200..299 && !looksLikeOurs && text.isNotEmpty())) {
             _online.value = false

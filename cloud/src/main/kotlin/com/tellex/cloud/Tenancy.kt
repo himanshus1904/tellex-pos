@@ -50,7 +50,7 @@ import java.util.UUID
 data class OutletState(val businessId: UUID, val name: String, val status: String, val businessStatus: String, val planExpires: LocalDate?, val zone: String) {
     val usable: Boolean get() = reason == null
     val reason: String? get() = when {
-        businessStatus == "STOPPED" -> "This restaurant's Tellex account is stopped. Contact your Account Manager."
+        businessStatus == "STOPPED" -> "This restaurant's DineX account is stopped. Contact your Account Manager."
         status == "SUSPENDED" -> "This outlet is paused. Contact your Account Manager."
         planExpires != null && planExpires.isBefore(LocalDate.now(TimeUtil.zoneOf(zone))) ->
             if (status == "TRIAL") "The free trial has ended. Contact your Account Manager to activate." else "The plan has ended. Contact your Account Manager to renew."
@@ -69,7 +69,7 @@ class Tenancy(private val db: Db, private val cfg: CloudConfig) {
 
     // ---------------------------------------------------------------- access helpers (used by every website feature)
 
-    /** The caller's role in [business]. Tellex admins who are not members get SUPPORT (read-only, audited). */
+    /** The caller's role in [business]. DineX admins who are not members get SUPPORT (read-only, audited). */
     fun Tx.businessRole(me: Me, business: UUID): String =
         one("SELECT role FROM business_members WHERE business_id = ? AND account_id = ?", business, me.id) { it.getString(1) }
             ?: if (me.admin) Roles.SUPPORT else throw notFound("Business not found.")
@@ -84,12 +84,12 @@ class Tenancy(private val db: Db, private val cfg: CloudConfig) {
         return r to b
     }
 
-    /** Refuses unless the caller holds one of [allowed] at [outlet]; Tellex support may only read. */
+    /** Refuses unless the caller holds one of [allowed] at [outlet]; DineX support may only read. */
     fun Tx.requireOutlet(me: Me, outlet: UUID, vararg allowed: String): Pair<String, UUID> {
         val (role, b) = outletRole(me, outlet)
         if (role == Roles.SUPPORT) {
             if (allowed.isEmpty()) { audit(me.id, outlet, "SUPPORT_VIEW", "", ""); return role to b }
-            throw denied("Tellex support can only look, not change.")
+            throw denied("DineX support can only look, not change.")
         }
         if (allowed.isNotEmpty() && role !in allowed) throw denied("Your role ($role) cannot do this.")
         return role to b
@@ -99,7 +99,7 @@ class Tenancy(private val db: Db, private val cfg: CloudConfig) {
         val role = businessRole(me, business)
         if (role == Roles.SUPPORT) {
             if (allowed.isEmpty()) { auditAs(Actor(accountId = me.id, businessId = business), "SUPPORT_VIEW", ""); return role }
-            throw denied("Tellex support can only look, not change.")
+            throw denied("DineX support can only look, not change.")
         }
         if (allowed.isNotEmpty() && role !in allowed) throw denied("Your role ($role) cannot do this.")
         return role
@@ -107,7 +107,7 @@ class Tenancy(private val db: Db, private val cfg: CloudConfig) {
 
     /**
      * The outlets of [business] the caller may read, with their role there: all of them for a member with every outlet
-     * (and for Tellex support, audited by [requireBusiness]); else only the outlets they were given.
+     * (and for DineX support, audited by [requireBusiness]); else only the outlets they were given.
      */
     fun Tx.visibleOutlets(me: Me, business: UUID): Pair<String, List<UUID>> {
         val role = requireBusiness(me, business)
@@ -154,7 +154,7 @@ class Tenancy(private val db: Db, private val cfg: CloudConfig) {
         val id = db.tx(Scope.SYSTEM) {
             if (setting("signup_enabled", "true") != "true") throw denied("New sign-ups are closed right now. Contact your Account Manager.")
             if (long("SELECT COUNT(*) FROM business_members WHERE account_id = ? AND role = 'OWNER'", me.id) >= 3)
-                throw bad("You already have restaurants on Tellex. Contact your Account Manager to add more.")
+                throw bad("You already have restaurants on DineX. Contact your Account Manager to add more.")
             if (long("SELECT COUNT(*) FROM businesses WHERE source = 'SIGNUP' AND created_at > now() - interval '1 day'") >= 200)
                 throw ApiError(io.ktor.http.HttpStatusCode.TooManyRequests, "TOO_MANY", "Too many sign-ups today. Please try again tomorrow.")
             val days = setting("trial_days", "14").toIntOrNull()?.coerceIn(1, 90) ?: 14
@@ -363,7 +363,7 @@ class Tenancy(private val db: Db, private val cfg: CloudConfig) {
         themeOf(business)
     }
 
-    // ---------------------------------------------------------------- Tellex super admin
+    // ---------------------------------------------------------------- DineX super admin
 
     private fun requireAdmin(me: Me) { if (!me.admin) throw denied() }
 

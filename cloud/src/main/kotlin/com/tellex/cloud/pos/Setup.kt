@@ -347,8 +347,8 @@ class Setup(private val db: Db, private val devices: Devices, private val events
                     ?: rule("The print station device was not found.", "प्रिंट करने वाला डिवाइस नहीं मिला।")
                 val wanted = if (p.connection == "WINDOWS") setOf("PRINTER") else setOf("COUNTER", "MAIN")
                 if (kind !in wanted) rule(
-                    if (p.connection == "WINDOWS") "A computer printer is printed by the Tellex print helper. Choose the helper." else "Network and Bluetooth printers are printed by an Android counter. Choose the counter.",
-                    if (p.connection == "WINDOWS") "कंप्यूटर प्रिंटर Tellex प्रिंट हेल्पर से छपता है। हेल्पर चुनें।" else "नेटवर्क और ब्लूटूथ प्रिंटर Android काउंटर से छपते हैं। काउंटर चुनें।")
+                    if (p.connection == "WINDOWS") "A computer printer is printed by the DineX print helper. Choose the helper." else "Network and Bluetooth printers are printed by an Android counter. Choose the counter.",
+                    if (p.connection == "WINDOWS") "कंप्यूटर प्रिंटर DineX प्रिंट हेल्पर से छपता है। हेल्पर चुनें।" else "नेटवर्क और ब्लूटूथ प्रिंटर Android काउंटर से छपते हैं। काउंटर चुनें।")
                 // a computer printer must be one the helper found on that computer (the helper checks again before printing)
                 if (p.connection == "WINDOWS") {
                     val found = one("SELECT local_printers::text FROM devices WHERE id = ?", p.stationDeviceId) { it.getString(1) }

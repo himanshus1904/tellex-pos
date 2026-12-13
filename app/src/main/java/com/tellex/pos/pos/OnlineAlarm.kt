@@ -87,7 +87,7 @@ class OnlineAlarm @Inject constructor(
     private suspend fun check() {
         if (device.current?.isCounter != true || !device.hasAddon("ONLINE")) { _waiting.value = OnlineWaiting(); ring(false); return }
         val w = try { api.onlineWaiting() } catch (e: CancellationException) { throw e } catch (e: NetworkException) { return } catch (e: Exception) {
-            Log.i("Tellex", "online waiting: ${e.javaClass.simpleName}"); return
+            Log.i("DineX", "online waiting: ${e.javaClass.simpleName}"); return
         }
         _waiting.value = w
         if (w.waiting == 0) { mutedCount = 0; mutedUpTo = 0; ring(false); return }

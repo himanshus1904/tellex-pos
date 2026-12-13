@@ -79,7 +79,7 @@ class CounterStore @Inject constructor(@ApplicationContext ctx: Context) {
         if (!f.exists()) return null
         val text = SecretBox.open(f.readText())
         if (text.isEmpty()) null else wireJson.decodeFromString(s, text)
-    }.onFailure { Log.w("Tellex", "counter store: cannot read ${f.name} (${it.javaClass.simpleName})") }.getOrNull()
+    }.onFailure { Log.w("DineX", "counter store: cannot read ${f.name} (${it.javaClass.simpleName})") }.getOrNull()
 
     private fun <T> write(f: File, s: KSerializer<T>, v: T) {
         val tmp = File(f.parentFile, f.name + ".tmp")

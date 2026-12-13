@@ -14,7 +14,7 @@ The counter uploads its offline bills by itself; the top bar shows how many are 
 Cashiers and managers sign in with their PIN as usual. The owner's PIN is never kept on a counter, so an owner signs in while the internet is up. A manager can still approve discounts offline.
 
 ## Checks when bills upload
-The customer has already paid, so an uploaded bill is always saved as printed. Tellex then compares it with the menu prices, the running table's KOT prices and who approved any discount. Anything different (an old price, an item no longer on the menu, an approval by someone who cannot approve) is noted against the bill in the Audit report for the owner to review.
+The customer has already paid, so an uploaded bill is always saved as printed. DineX then compares it with the menu prices, the running table's KOT prices and who approved any discount. Anything different (an old price, an item no longer on the menu, an approval by someone who cannot approve) is noted against the bill in the Audit report for the owner to review.
 
 ## Limits
 A counter can bill offline for the hours set in Billing settings (72 by default). Closing the day warns if a counter still has bills waiting to upload.

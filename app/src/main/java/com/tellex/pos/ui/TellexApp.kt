@@ -46,6 +46,8 @@ import com.tellex.pos.ui.counter.OrderScreen
 import com.tellex.pos.ui.login.LoginScreen
 import com.tellex.pos.ui.register.OtherKindScreen
 import com.tellex.pos.ui.register.RegisterScreen
+import com.tellex.pos.ui.theme.LocalBrand
+import com.tellex.pos.ui.theme.TellexTheme
 import com.tellex.pos.ui.theme.TxColors
 import com.tellex.pos.ui.waiter.WaiterApp
 import java.util.UUID
@@ -68,6 +70,7 @@ fun TellexApp(vm: RootViewModel = hiltViewModel()) {
     val user by vm.session.user.collectAsState()
     val online by vm.online.collectAsState()
     val ent by vm.entitlement.collectAsState()
+    val theme by vm.theme.collectAsState()
     val snack = remember { SnackbarHostState() }
     val errorFlag = remember { BooleanArray(1) }
 
@@ -87,6 +90,7 @@ fun TellexApp(vm: RootViewModel = hiltViewModel()) {
     }
 
     CompositionLocalProvider(LocalLang provides lang) {
+      TellexTheme(theme) {
         Scaffold(
             snackbarHost = {
                 SnackbarHost(snack) { data ->
@@ -98,7 +102,7 @@ fun TellexApp(vm: RootViewModel = hiltViewModel()) {
         ) { pad ->
             Box(Modifier.fillMaxSize().padding(bottom = pad.calculateBottomPadding())) {
                 when (val s = start) {
-                    StartState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = TxColors.Brand) }
+                    StartState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = LocalBrand.current.primaryText) }
                     StartState.Register -> RegisterScreen(onLang = vm::setLang)
                     is StartState.Other -> OtherKindScreen(s.kind)
                     StartState.Counter, StartState.Waiter -> Column(Modifier.fillMaxSize()) {
@@ -116,10 +120,11 @@ fun TellexApp(vm: RootViewModel = hiltViewModel()) {
                 ApprovalDialog(vm.approvals)
             }
         }
+      }
     }
 }
 
-/** Banners above every screen: billing paused by Tellex, or signed in offline while the internet is back. */
+/** Banners above every screen: billing paused by DineX, or signed in offline while the internet is back. */
 @Composable
 private fun Notices(ent: Entitlement?, offlineButOnline: Boolean, onSignInAgain: () -> Unit) {
     if (ent != null && !ent.usable) Banner(

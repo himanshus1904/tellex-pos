@@ -8,4 +8,4 @@ Website → Settings → Restaurant & GST (per outlet): name, address, phone, GS
 Website → Settings → Billing settings (per outlet): parcel and delivery charges, the cashier's discount limit, owner-only voids, bill and KOT copies and auto-print, auto-lock minutes, wallet top-up bonus, stop selling when stock runs out, offline billing on counters, and the dashboard goals (average bill target and discount alert %).
 
 ## Backups
-Data is kept in the Tellex cloud with regular backups; nothing needs to be backed up on the devices. Tellex can export a restaurant's data on request.
+Data is kept in the DineX cloud with regular backups; nothing needs to be backed up on the devices. DineX can export a restaurant's data on request.

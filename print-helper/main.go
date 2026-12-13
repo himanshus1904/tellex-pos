@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-// DefaultServer is the Tellex API address, set at build time (-ldflags "-X main.DefaultServer=https://api.example.in").
+// DefaultServer is the DineX API address, set at build time (-ldflags "-X main.DefaultServer=https://api.example.in").
 var DefaultServer = ""
 
 // Config is kept in %APPDATA%\Tellex\print-helper.json. The device token is sealed for this Windows user (DPAPI).
@@ -76,9 +76,9 @@ func saveConfig(c *Config, token string) error {
 	return os.Rename(tmp, configPath())
 }
 
-const usage = `Tellex print helper %s
+const usage = `DineX print helper %s
 
-Prints Tellex KOTs and bills on this computer's printers (USB and any printer installed in Windows).
+Prints DineX KOTs and bills on this computer's printers (USB and any printer installed in Windows).
 
   tellex-print-helper                    run (registers first if needed)
   tellex-print-helper -register CODE     register with the code from the website (Devices → Add → Print helper)
@@ -89,8 +89,8 @@ Prints Tellex KOTs and bills on this computer's printers (USB and any printer in
 `
 
 func main() {
-	register := flag.String("register", "", "device code from the Tellex website")
-	server := flag.String("server", "", "Tellex server address (only if your Account Manager gives you one)")
+	register := flag.String("register", "", "device code from the DineX website")
+	server := flag.String("server", "", "DineX server address (only if your Account Manager gives you one)")
 	printers := flag.Bool("printers", false, "list printers")
 	test := flag.String("test", "", "print a test slip on this printer")
 	startup := flag.String("startup", "", "on or off")
@@ -110,7 +110,7 @@ func main() {
 		return
 	case *test != "":
 		showConsole()
-		exitOn(spool.PrintRaw(*test, "Tellex test", testSlip()))
+		exitOn(spool.PrintRaw(*test, "DineX test", testSlip()))
 		fmt.Println("Sent to", *test)
 		return
 	case *startup != "":
@@ -134,14 +134,14 @@ func main() {
 		code := *register
 		if code == "" {
 			showConsole()
-			fmt.Printf("Tellex print helper %s\n\nIn the Tellex website open Devices → Add → Print helper, then type the 8-character code here.\nCode: ", Version)
+			fmt.Printf("DineX print helper %s\n\nIn the DineX website open Devices → Add → Print helper, then type the 8-character code here.\nCode: ", Version)
 			line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 			code = strings.TrimSpace(line)
 		}
 		srv := firstNonEmpty(*server, DefaultServer)
 		if srv == "" {
 			showConsole()
-			exitOn(errors.New("no server address: run with -server https://<your Tellex API address>"))
+			exitOn(errors.New("no server address: run with -server https://<your DineX API address>"))
 		}
 		if !secureServer(srv) {
 			showConsole()
@@ -177,13 +177,13 @@ func main() {
 	defer stop()
 	h := NewHelper(NewClient(cfg.Server, token), spool, logger)
 	h.OnServer = func(s string) { cfg.Server = s; _ = saveConfig(cfg, token) }
-	logger.Printf("Tellex print helper %s starting (%s)", Version, cfg.Label)
+	logger.Printf("DineX print helper %s starting (%s)", Version, cfg.Label)
 	if err := h.Run(ctx); err != nil {
 		logger.Print(err)
 		if errors.Is(err, ErrRevoked) {
 			_ = os.Remove(configPath())
 			_ = setStartup(false)
-			alert("Tellex print helper", "This print helper was removed in the Tellex website. Run it again and type a new code to register it.")
+			alert("DineX print helper", "This print helper was removed in the DineX website. Run it again and type a new code to register it.")
 		}
 		os.Exit(1)
 	}
@@ -229,7 +229,7 @@ func testSlip() []byte {
 	b = append(b, 0x1B, 0x40)       // initialise
 	b = append(b, 0x1B, 0x61, 0x01) // centre
 	b = append(b, 0x1B, 0x45, 0x01) // bold
-	b = append(b, []byte("Tellex print helper\n")...)
+	b = append(b, []byte("DineX print helper\n")...)
 	b = append(b, 0x1B, 0x45, 0x00)
 	b = append(b, []byte("This printer works.\n"+time.Now().Format("02 Jan 2006 15:04")+"\n\n\n\n")...)
 	b = append(b, 0x1D, 0x56, 0x42, 0x00) // feed and cut

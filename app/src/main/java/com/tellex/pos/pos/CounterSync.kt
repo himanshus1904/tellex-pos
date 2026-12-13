@@ -62,7 +62,7 @@ class CounterSync @Inject constructor(
             kick.trySend(setOf(Live.ALL))
             while (isActive) {
                 val topics = withTimeoutOrNull(30_000) { kick.receive() } ?: emptySet()
-                runCatching { round(topics) }.onFailure { if (it is CancellationException) throw it; Log.w("Tellex", "counter sync", it) }
+                runCatching { round(topics) }.onFailure { if (it is CancellationException) throw it; Log.w("DineX", "counter sync", it) }
             }
         }
     }
@@ -92,7 +92,7 @@ class CounterSync @Inject constructor(
 
     private suspend fun refreshPack() {
         val p = api.pack(store.pack.value?.version)
-        if (p != null) store.savePack(p)
+        if (p != null) { store.savePack(p); device.setTheme(p.theme) }
         lastPackAt = System.currentTimeMillis()
     }
 

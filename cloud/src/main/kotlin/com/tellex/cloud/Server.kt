@@ -246,7 +246,7 @@ fun Application.tellex(app: CloudApp) {
         // ---- v3 POS: counter, waiter, kitchen, print stations, live pings, website setup and money
         posApi(app) { block -> limited(block) }
 
-        // ---- v3 Tellex super admin
+        // ---- v3 DineX super admin
         get("/v1/admin/businesses") { call.limited { app.tenancy.adminList(app.auth.me(call), call.request.queryParameters["status"]).toJson() } }
         post("/v1/admin/businesses") { call.limited { "{\"id\":\"${app.tenancy.adminCreate(app.auth.me(call), call.receiveJson(4096), call.ip(app.trustProxy))}\"}" } }
         post("/v1/admin/businesses/{id}/status") { call.limited { app.tenancy.adminSetStatus(app.auth.me(call), call.uuidParam("id"), call.receiveJson(4096), call.ip(app.trustProxy)) } }
@@ -280,9 +280,9 @@ fun Application.tellex(app: CloudApp) {
             call.securityHeaders(cache = "public, max-age=3600")
             call.respondBytes(bytes, ContentType.Text.CSS)
         }
-        get("/") { call.respondText("Tellex API", ContentType.Text.Plain) }
+        get("/") { call.respondText("DineX API", ContentType.Text.Plain) }
     }
-    log.info("Tellex cloud ready")
+    log.info("DineX cloud ready")
 }
 
 object Server

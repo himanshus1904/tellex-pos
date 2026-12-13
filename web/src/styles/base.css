@@ -15,7 +15,7 @@
   h2 { font-size: var(--fs-section); margin: 0 0 var(--sp-3); font-weight: 700; }
   h3 { font-size: var(--fs-body); margin: 0 0 var(--sp-2); font-weight: 600; }
   p { margin: 0 0 var(--sp-3); }
-  :focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
+  :focus-visible { outline: 3px solid var(--brand-text); outline-offset: 2px; }
   svg.icon { flex: none; vertical-align: -0.2em; }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; } }
 }

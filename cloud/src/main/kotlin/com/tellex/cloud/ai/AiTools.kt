@@ -69,7 +69,7 @@ class AiTools(private val db: Db, private val pos: PosServices, private val help
 
     fun specs(ctx: AiCtx, allowDelegate: Boolean): List<ToolSpec> = buildList {
         add(spec("get_context", "Who is asking, today's date and time, the outlets you may read and what their screen shows. Call first when unsure.", obj()))
-        add(spec("search_help", "Search the Tellex POS help articles for how-to questions (website setup, menu, staff, devices, printers and the print helper, day start/close, billing, offline billing, online orders, messages, payouts).",
+        add(spec("search_help", "Search the DineX help articles for how-to questions (website setup, menu, staff, devices, printers and the print helper, day start/close, billing, offline billing, online orders, messages, payouts).",
             obj("query" to str("Words to search for, e.g. 'register kitchen screen'"), required = listOf("query"))))
         add(spec("write_todos", "Show the user a short plan for a multi-step question, and tick steps off as you finish them. Use only for questions needing 3 or more lookups.",
             obj("todos" to arr(obj("text" to str("Step, under 60 characters"), "done" to bool("Finished?"), required = listOf("text", "done")), "The whole list each time"), required = listOf("todos"))))

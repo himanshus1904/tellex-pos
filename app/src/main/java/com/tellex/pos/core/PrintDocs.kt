@@ -129,7 +129,7 @@ object PrintDocs {
         d.feed()
         if (mode == TaxMode.GST_REGULAR && p.gstin.isNotBlank()) d.center("SAC: 996331")
         if (p.footer.isNotBlank()) d.center(p.footer, 0, true)
-        d.center("Powered by Tellex POS")
+        Brand.receiptLines().forEach { d.center(it) }
         return d.build()
     }
 }

@@ -65,14 +65,14 @@ sealed interface Who {
             else -> false
         }
 
-        /** The website caller at [outlet]. Tellex support (read-only) is refused here: every use of [Who] can change data. */
+        /** The website caller at [outlet]. DineX support (read-only) is refused here: every use of [Who] can change data. */
         suspend fun web(db: Db, tenancy: Tenancy, me: Me, outlet: UUID, ip: String): OnWeb = db.tx(me.webScope) {
             val (role, business) = with(tenancy) { requireOutlet(me, outlet, *Roles.WEB.toTypedArray()) }
             val staff = one("SELECT id FROM staff WHERE business_id = ? AND account_id = ? AND active", business, me.id) { it.uuid("id") }
             OnWeb(me, outlet, business, role, staff, ip)
         }
 
-        /** A website reader at [outlet] (Tellex support allowed, audited by [Tenancy.requireOutlet]). */
+        /** A website reader at [outlet] (DineX support allowed, audited by [Tenancy.requireOutlet]). */
         suspend fun webReader(db: Db, tenancy: Tenancy, me: Me, outlet: UUID, ip: String): OnWeb = db.tx(me.webScope) {
             val (role, business) = with(tenancy) { requireOutlet(me, outlet) }
             OnWeb(me, outlet, business, role, null, ip)

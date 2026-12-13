@@ -25,7 +25,7 @@ class OutboundError(reason: String) : IOException(reason)
 
 /**
  * Every call this server makes to an address someone typed in (SMS / WhatsApp providers, the Zomato / Swiggy
- * integrator) and to Tellex's own SMS provider goes through here:
+ * integrator) and to DineX's own SMS provider goes through here:
  * - its own small pool of threads, so a slow provider can never hold the threads that serve the database;
  * - one deadline for the whole call (connect, send and the whole reply), enforced by closing the connection;
  * - public internet addresses only: loopback, private, link-local, carrier-grade NAT, multicast, unique-local IPv6 and
@@ -66,7 +66,7 @@ class SafeHttpTransport(
         c.instanceFollowRedirects = false
         c.connectTimeout = connectMs; c.readTimeout = totalMs.toInt()
         c.requestMethod = req.method.name
-        c.setRequestProperty("User-Agent", "TellexPOS")
+        c.setRequestProperty("User-Agent", "DineX")
         c.setRequestProperty("Accept", "application/json, text/plain, */*")
         req.headers.forEach { c.setRequestProperty(it.name, it.value) }
         if (req.body != null) {

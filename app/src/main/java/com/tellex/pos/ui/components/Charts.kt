@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.tellex.pos.ui.theme.LocalBrand
 import com.tellex.pos.ui.theme.TxColors
 
 /**
@@ -47,8 +48,6 @@ object ChartColors {
     val MODE = mapOf("CASH" to S[0], "CARD" to S[1], "UPI" to S[2], "ONLINE" to S[3], "CREDIT" to S[4], "WALLET" to S[5])
     val CHANNEL = mapOf("DINE_IN" to S[0], "TAKEAWAY" to S[2], "DELIVERY" to S[5], "EXPRESS" to S[4], "SWIGGY" to S[1], "ZOMATO" to S[3])
     fun of(map: Map<String, Color>, key: String, i: Int): Color = map[key] ?: S[i % S.size]
-    /** Non-peak columns: a light step of the brand blue (#9DB8F2, same as --brand-col on the web). */
-    val COLUMN = Color(0xFF9DB8F2)
 }
 
 class ChartSlice(val key: String, val label: String, val amount: Long, val color: Color)
@@ -104,9 +103,10 @@ fun ChartLegend(slices: List<ChartSlice>, fmt: (Long) -> String, modifier: Modif
 
 class ColumnPoint(val label: String, val value: Long, val strong: Boolean)
 
-/** Vertical columns on one axis with a recessive grid; peaks are drawn in the full brand blue. */
+/** Vertical columns on one axis with a recessive grid; peaks are drawn in the full brand colour. */
 @Composable
 fun ColumnChart(points: List<ColumnPoint>, axisFmt: (Long) -> String, modifier: Modifier = Modifier, height: Dp = 200.dp, describe: String = "") {
+    val brand = LocalBrand.current
     val max = niceMax(points.maxOfOrNull { it.value } ?: 0)
     val ticks = 4
     Column(modifier.semantics { contentDescription = describe }) {
@@ -132,7 +132,7 @@ fun ColumnChart(points: List<ColumnPoint>, axisFmt: (Long) -> String, modifier: 
                     val h = (plotH * p.value / max).coerceAtLeast(2f)
                     val x = slot * i + (slot - barW) / 2
                     val y = bottom - h
-                    val color = if (p.strong) TxColors.Brand else ChartColors.COLUMN
+                    val color = if (p.strong) brand.primary else brand.column
                     // Rounded top, square base: anchored to the baseline.
                     val path = Path().apply {
                         val rr = r.coerceAtMost(h)
@@ -148,7 +148,7 @@ fun ColumnChart(points: List<ColumnPoint>, axisFmt: (Long) -> String, modifier: 
             val step = if (points.size > 12) 2 else 1
             points.forEachIndexed { i, p ->
                 Text(if (i % step == 0) p.label else "", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall,
-                    color = if (p.strong) TxColors.Brand else TxColors.Muted, fontWeight = if (p.strong) FontWeight.Bold else FontWeight.Normal,
+                    color = if (p.strong) brand.primaryText else TxColors.Muted, fontWeight = if (p.strong) FontWeight.Bold else FontWeight.Normal,
                     textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Clip)
             }
         }
@@ -158,13 +158,14 @@ fun ColumnChart(points: List<ColumnPoint>, axisFmt: (Long) -> String, modifier: 
 /** Ranked horizontal bars (top items). */
 @Composable
 fun HBarList(rows: List<Triple<String, String, Long>>, modifier: Modifier = Modifier) {
+    val brand = LocalBrand.current
     val max = rows.maxOfOrNull { it.third }?.coerceAtLeast(1) ?: 1
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         rows.forEachIndexed { i, (label, right, v) ->
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(TxColors.Paper).padding(horizontal = 12.dp, vertical = 10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(24.dp).clip(RoundedCornerShape(6.dp)).background(if (i == 0 || i == 1) TxColors.Brand else TxColors.BrandSoft), contentAlignment = Alignment.Center) {
-                        Text("${i + 1}", style = MaterialTheme.typography.labelMedium, color = if (i < 2) Color.White else TxColors.Brand)
+                    Box(Modifier.size(24.dp).clip(RoundedCornerShape(6.dp)).background(if (i == 0 || i == 1) brand.primary else brand.primarySoft), contentAlignment = Alignment.Center) {
+                        Text("${i + 1}", style = MaterialTheme.typography.labelMedium, color = if (i < 2) brand.onPrimary else brand.primaryText)
                     }
                     Spacer(Modifier.width(10.dp))
                     Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = TxColors.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -172,7 +173,7 @@ fun HBarList(rows: List<Triple<String, String, Long>>, modifier: Modifier = Modi
                 }
                 Spacer(Modifier.height(8.dp))
                 Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(TxColors.Line)) {
-                    Box(Modifier.fillMaxWidth(v.toFloat() / max).height(6.dp).clip(RoundedCornerShape(3.dp)).background(if (i == 0) TxColors.Brand else ChartColors.COLUMN))
+                    Box(Modifier.fillMaxWidth(v.toFloat() / max).height(6.dp).clip(RoundedCornerShape(3.dp)).background(if (i == 0) brand.primary else brand.column))
                 }
             }
         }

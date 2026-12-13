@@ -5,6 +5,7 @@ import android.net.Uri
 import com.tellex.pos.BuildConfig
 import com.tellex.pos.cloudproto.DeviceKinds
 import com.tellex.pos.cloudproto.DeviceRegisterRes
+import com.tellex.pos.cloudproto.ThemeTokens
 import com.tellex.pos.core.L
 import com.tellex.pos.core.PosError
 import com.tellex.pos.data.SecretBox
@@ -15,7 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** This device's registration with Tellex: which outlet it belongs to, what it is for, and its secret token. */
+/** This device's registration with DineX: which outlet it belongs to, what it is for, and its secret token. */
 data class Registration(
     val server: String, val token: String, val deviceId: String, val kind: String, val label: String,
     val outletId: String, val outletName: String, val businessName: String,
@@ -45,6 +46,23 @@ class DeviceStore @Inject constructor(@ApplicationContext ctx: Context) {
     fun setEntitlement(e: com.tellex.pos.cloudproto.Entitlement) { _entitlement.value = e }
     fun hasAddon(a: String) = _entitlement.value?.addons?.contains(a) == true
 
+    private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+    private val _theme = MutableStateFlow(loadTheme())
+    /**
+     * The restaurant's colour as the cloud last said (null = the DineX default). Kept on the device so a counter or
+     * waiter that starts without internet still shows its own colour; refreshed on hello, on the "theme" live ping and
+     * with the counter pack.
+     */
+    val theme: StateFlow<ThemeTokens?> = _theme.asStateFlow()
+    fun setTheme(t: ThemeTokens?) {
+        val cur = _theme.value
+        if (cur == null && t == null) return
+        if (cur != null && t != null && json.encodeToString(ThemeTokens.serializer(), cur) == json.encodeToString(ThemeTokens.serializer(), t)) return
+        prefs.edit().apply { if (t == null) remove("theme") else putString("theme", json.encodeToString(ThemeTokens.serializer(), t)) }.apply()
+        _theme.value = t
+    }
+    private fun loadTheme(): ThemeTokens? = runCatching { json.decodeFromString(ThemeTokens.serializer(), prefs.getString("theme", null) ?: return null) }.getOrNull()
+
     private fun load(): Registration? = runCatching {
         val token = SecretBox.open(prefs.getString("token", null) ?: return null)
         if (token.isEmpty()) return null
@@ -58,11 +76,13 @@ class DeviceStore @Inject constructor(@ApplicationContext ctx: Context) {
             .putString("server", reg.server).putString("token", SecretBox.seal(reg.token)).putString("deviceId", reg.deviceId)
             .putString("kind", reg.kind).putString("label", reg.label).putString("outletId", reg.outletId)
             .putString("outletName", reg.outletName).putString("businessName", reg.businessName)
+            .remove("theme") // another business may own this device now; hello brings the right colour
             .commit()
+        _theme.value = null
         _reg.value = reg
     }
 
-    /** The server told us its new address (Tellex moved domains). Only https addresses are accepted. */
+    /** The server told us its new address (DineX moved domains). Only https addresses are accepted. */
     fun moveServer(server: String) {
         val cur = _reg.value ?: return
         val s = runCatching { normalizeServer(server) }.getOrNull() ?: return
@@ -80,12 +100,13 @@ class DeviceStore @Inject constructor(@ApplicationContext ctx: Context) {
 
     fun clear() {
         prefs.edit().clear().commit()
+        _theme.value = null
         _reg.value = null
     }
 
     companion object {
-        private val badLink = L("This is not a Tellex device code. Make a new one in the website: Devices → Add device.",
-            "यह Tellex डिवाइस कोड नहीं है। वेबसाइट में नया बनाएँ: डिवाइस → डिवाइस जोड़ें।")
+        private val badLink = L("This is not a DineX device code. Make a new one in the website: Devices → Add device.",
+            "यह DineX डिवाइस कोड नहीं है। वेबसाइट में नया बनाएँ: डिवाइस → डिवाइस जोड़ें।")
 
         /** Reads the QR from the website: tellexpos://register?server=https://api…&code=ABCD2345 */
         fun parseQr(text: String): RegisterCode {

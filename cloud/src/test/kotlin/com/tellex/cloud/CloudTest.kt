@@ -183,6 +183,7 @@ class CloudTest {
         val html = page.bodyAsText()
         assertTrue(html, html.contains("&lt;script&gt;") && !html.contains("<script>alert"))
         assertTrue(html.contains("₹525.00"))
+        assertTrue(html, html.contains("Powered by DineX · © ") && html.contains("Tellex Communications Private Limited"))
         assertTrue(page.headers["Content-Security-Policy"]!!.contains("default-src 'none'"))
         // the page links the restaurant's colour as a stylesheet of its own address (its CSP allows no inline styles): the DineX default first
         assertTrue(html, html.contains("""href="/b/$id/theme.css""""))

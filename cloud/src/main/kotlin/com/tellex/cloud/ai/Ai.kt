@@ -74,7 +74,7 @@ class AiConfig(
 /**
  * The AI Assistant add-on: who may use it, its monthly allowance, conversation storage and the streamed answer.
  *
- * It is off unless BOTH the server has a model configured and Tellex has switched the "AI" add-on on for the outlet.
+ * It is off unless BOTH the server has a model configured and DineX has switched the "AI" add-on on for the outlet.
  * Who is asking always comes from the server's own session (a website account, or a staff member signed in on a
  * registered device), never from the request. The model only ever sees outlets that have the add-on and that the
  * asker can see.
@@ -150,7 +150,7 @@ class Ai(private val db: Db, val cfg: AiConfig, private val provider: LlmProvide
         val (conv, history) = load(who.scope, owner, r.conversationId)
         val helpOnly = !who.has(Perm.VIEW_REPORTS)
         val ctx = AiCtx(who.scope, who.businessId, listOf(row.o), who.name.ifBlank { "Staff" }, who.c.role.name.lowercase(), helpOnly,
-            surface = r.context["surface"]?.take(30) ?: "Tellex app", context = clean(r.context))
+            surface = r.context["surface"]?.take(30) ?: "DineX app", context = clean(r.context))
         reserve(who.outletId)
         return Prepared(ctx, who.outletId, owner, conv, history, message, lang(r.lang))
     }

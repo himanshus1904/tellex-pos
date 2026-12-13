@@ -63,6 +63,8 @@ class RootViewModel @Inject constructor(
     val online: StateFlow<Boolean> = cloud.online
     /** Null until the cloud has answered; [Entitlement.usable] false = billing is paused for this outlet. */
     val entitlement: StateFlow<Entitlement?> get() = device.entitlement
+    /** The restaurant's colour (null = DineX purple). */
+    val theme: StateFlow<com.tellex.pos.cloudproto.ThemeTokens?> get() = device.theme
     /** Zomato / Swiggy orders nobody has answered yet (counter only), and whether the alarm is sounding. */
     val onlineWaiting = alarm.waiting
     val onlineRinging = alarm.ringing
@@ -88,6 +90,8 @@ class RootViewModel @Inject constructor(
         }
         // back online: check the outlet and this device again
         viewModelScope.launch { cloud.online.filter { it }.collect { if (device.current != null) hello() } }
+        // the owner changed the colour in the website: hello brings the new set
+        viewModelScope.launch { live.changes.filter { "theme" in it }.collect { if (device.current != null) hello() } }
         viewModelScope.launch { sync.notes.collect { events.info(it) } }
         viewModelScope.launch { station.problems.collect { events.error(it) } }
         // idle lock
@@ -107,9 +111,10 @@ class RootViewModel @Inject constructor(
             device.updateNames(h.outletName, h.businessName, h.label)
             if (h.server.isNotBlank()) device.moveServer(h.server)
             device.setEntitlement(h.entitlement)
+            device.setTheme(h.theme)
         } catch (e: CancellationException) { throw e } catch (e: NetworkException) {
             // offline: the counter keeps billing from its copy; the next reconnect says hello again
-        } catch (e: Exception) { Log.w("Tellex", "hello failed", e) }
+        } catch (e: Exception) { Log.w("DineX", "hello failed", e) }
     }
 
     fun setLang(l: Lang) { session.setLang(l); viewModelScope.launch { prefs.setLang(l) } }

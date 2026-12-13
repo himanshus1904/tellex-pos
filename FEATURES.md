@@ -1,6 +1,6 @@
-# Tellex POS 3.0: features
+# DineX 3.0: features
 
-Tellex is a restaurant billing and management system for Indian restaurants. All data is kept in one cloud. Owners and managers work in a website. Counters, waiters and kitchens use registered devices that work over Wi-Fi or mobile data.
+DineX is a restaurant billing and management system for Indian restaurants. All data is kept in one cloud. Owners and managers work in a website. Counters, waiters and kitchens use registered devices that work over Wi-Fi or mobile data.
 
 ## Where each person works
 
@@ -52,6 +52,7 @@ Tellex is a restaurant billing and management system for Indian restaurants. All
   - devices registered by QR code or 8-character code;
   - removing a device signs it out at once.
 - **Settings:** taxes, billing rules, discount limits, idle lock, the UPI QR code.
+- **Your colour:** the owner picks one colour in Settings, Colours. DineX works out the other shades and keeps text readable (it tells the owner if it had to darken the colour). The website, counters, waiter phones, kitchen screens and the bill link all follow it within a moment. Reset brings back DineX purple.
 - **Customers:**
   - customers shared across outlets;
   - credit with a limit for each outlet, set only by an owner or manager;
@@ -108,6 +109,6 @@ Tellex is a restaurant billing and management system for Indian restaurants. All
   - Removing a staff member or a device ends their sessions at once.
 - **Restaurant-entered keys:**
   - Integrator and message provider keys are stored encrypted.
-  - Tellex calls those addresses only over https on the public internet.
+  - DineX calls those addresses only over https on the public internet.
 - **Backups:** daily encrypted backups are copied to a separate location.
 - **Tested load:** tested with 50 restaurants billing at the same time at several times a busy dinner rush, with no errors and every bill, payment and ledger entry checked afterwards.

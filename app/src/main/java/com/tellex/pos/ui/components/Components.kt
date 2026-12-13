@@ -71,6 +71,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.compositeOver
 import com.tellex.pos.core.Money
 import com.tellex.pos.ui.T
+import com.tellex.pos.ui.theme.LocalBrand
 import com.tellex.pos.ui.theme.TxColors
 import com.tellex.pos.ui.tr
 
@@ -94,6 +95,7 @@ fun BigButton(
         Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 2, textAlign = TextAlign.Center)
     }
     val mod = modifier.heightIn(min = height)
+    val brand = LocalBrand.current
     when (kind) {
         BtnKind.DANGER -> OutlinedButton(
             onClick = onClick, enabled = enabled && !loading, modifier = mod, shape = MaterialTheme.shapes.medium,
@@ -108,15 +110,15 @@ fun BigButton(
         else -> Button(
             onClick = onClick, enabled = enabled && !loading, modifier = mod, shape = MaterialTheme.shapes.medium,
             colors = ButtonDefaults.buttonColors(
-                containerColor = when (kind) { BtnKind.PAY -> TxColors.Pay; BtnKind.INFO -> TxColors.Info; else -> TxColors.Brand },
-                contentColor = Color.White,
+                containerColor = when (kind) { BtnKind.PAY -> TxColors.Pay; BtnKind.INFO -> TxColors.Info; else -> brand.primary },
+                contentColor = if (kind == BtnKind.PAY || kind == BtnKind.INFO) Color.White else brand.onPrimary,
             ), content = content,
         )
     }
 }
 
 @Composable
-private fun LocalContentColorFor(kind: BtnKind) = when (kind) { BtnKind.DANGER -> TxColors.Danger; BtnKind.NEUTRAL -> TxColors.Ink; else -> Color.White }
+private fun LocalContentColorFor(kind: BtnKind) = when (kind) { BtnKind.DANGER -> TxColors.Danger; BtnKind.NEUTRAL -> TxColors.Ink; BtnKind.PAY, BtnKind.INFO -> Color.White; else -> LocalBrand.current.onPrimary }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -125,22 +127,23 @@ fun TxTopBar(title: String, onBack: (() -> Unit)? = null, subtitle: String? = nu
         title = {
             Column {
                 Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.9f), maxLines = 1)
+                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = LocalBrand.current.onPrimaryDark.copy(alpha = 0.9f), maxLines = 1)
             }
         },
         navigationIcon = {
             if (onBack != null) IconButton(onClick = onBack, modifier = Modifier.size(56.dp)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr(T.back), Modifier.size(28.dp)) }
         },
         actions = actions,
-        modifier = Modifier.background(TxColors.BarGradient),
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, titleContentColor = Color.White, navigationIconContentColor = Color.White, actionIconContentColor = Color.White),
+        modifier = Modifier.background(LocalBrand.current.barGradient),
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, titleContentColor = LocalBrand.current.onPrimaryDark,
+            navigationIconContentColor = LocalBrand.current.onPrimaryDark, actionIconContentColor = LocalBrand.current.onPrimaryDark),
     )
 }
 
 /** Icon + text action for the top bar (never icon-only). */
 @Composable
 fun BarAction(text: String, icon: ImageVector, onClick: () -> Unit) {
-    TextButton(onClick = onClick, colors = ButtonDefaults.textButtonColors(contentColor = Color.White), modifier = Modifier.heightIn(min = 48.dp)) {
+    TextButton(onClick = onClick, colors = ButtonDefaults.textButtonColors(contentColor = LocalBrand.current.onPrimaryDark), modifier = Modifier.heightIn(min = 48.dp)) {
         Icon(icon, null, Modifier.size(22.dp)); Spacer(Modifier.width(6.dp)); Text(text, style = MaterialTheme.typography.labelMedium)
     }
 }
@@ -159,9 +162,9 @@ fun MoneyText(paise: Long, modifier: Modifier = Modifier, style: androidx.compos
     Text(Money.format(paise), modifier, style = style.copy(fontFeatureSettings = "tnum", fontWeight = if (bold) FontWeight.Bold else style.fontWeight), color = color)
 }
 
-/** Soft navy-tinted shadow used by every card, so surfaces lift off the cool paper background. */
+/** Soft slate-tinted shadow used by every card, so surfaces lift off the paper background (neutral: it never follows the brand colour). */
 fun Modifier.softShadow(shape: androidx.compose.ui.graphics.Shape, elevation: Dp = 6.dp): Modifier =
-    this.shadow(elevation, shape, clip = false, ambientColor = TxColors.BrandDark.copy(alpha = 0.10f), spotColor = TxColors.BrandDark.copy(alpha = 0.16f))
+    this.shadow(elevation, shape, clip = false, ambientColor = TxColors.Ink.copy(alpha = 0.10f), spotColor = TxColors.Ink.copy(alpha = 0.16f))
 
 /** The standard premium card: white, 16 dp corners, hairline border, soft shadow. */
 @Composable
@@ -278,15 +281,16 @@ fun <T> ChoiceRow(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> 
     androidx.compose.foundation.layout.FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { (v, label) ->
             val sel = v == selected
+            val brand = LocalBrand.current
             Surface(
                 onClick = { onSelect(v) },
                 shape = MaterialTheme.shapes.medium,
-                color = if (sel) TxColors.BrandSoft else TxColors.Surface,
-                border = BorderStroke(if (sel) 2.dp else 1.dp, if (sel) TxColors.Brand else TxColors.Line),
+                color = if (sel) brand.primarySoft else TxColors.Surface,
+                border = BorderStroke(if (sel) 2.dp else 1.dp, if (sel) brand.primaryText else TxColors.Line),
                 modifier = Modifier.heightIn(min = 52.dp),
             ) {
                 Box(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
-                    Text(label, style = MaterialTheme.typography.titleSmall, color = if (sel) TxColors.BrandDark else TxColors.Ink)
+                    Text(label, style = MaterialTheme.typography.titleSmall, color = if (sel) brand.primaryDark else TxColors.Ink)
                 }
             }
         }

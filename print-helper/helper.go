@@ -1,4 +1,4 @@
-// Package main is the Tellex print helper: a small Windows program that prints Tellex KOTs and bills on the printers
+// Package main is the DineX print helper: a small Windows program that prints DineX KOTs and bills on the printers
 // installed on its computer (USB thermal printers above all), and can open the cash drawer.
 //
 // The cloud renders every job to ESC/POS bytes at the printer's paper width; the helper only claims jobs, hands the
@@ -62,7 +62,7 @@ func (e *APIError) Error() string { return fmt.Sprintf("%d %s: %s", e.Status, e.
 // Revoked is true when the device token is no longer accepted: the helper must be registered again.
 func (e *APIError) Revoked() bool { return e.Status == http.StatusUnauthorized }
 
-// Client talks to the Tellex cloud as a registered device.
+// Client talks to the DineX cloud as a registered device.
 type Client struct {
 	Server string
 	Token  string
@@ -190,14 +190,14 @@ func NewHelper(api *Client, spool Spooler, logger *log.Logger) *Helper {
 }
 
 // ErrRevoked stops the helper: it was removed in the website (or its token is no longer valid).
-var ErrRevoked = errors.New("this print helper was removed in the Tellex website; register it again with a new code")
+var ErrRevoked = errors.New("this print helper was removed in the DineX website; register it again with a new code")
 
 // Run prints until [ctx] ends or the device is revoked.
 func (h *Helper) Run(ctx context.Context) error {
 	if hello, err := h.API.Hello(ctx); err == nil {
 		h.Log.Printf("connected as %s %q for %s", hello.Label, hello.Name, hello.OutletName)
 		if s := strings.TrimRight(hello.Server, "/"); s != "" && s != h.API.Server && strings.HasPrefix(s, "https://") {
-			h.Log.Printf("the Tellex server moved to %s", s)
+			h.Log.Printf("the DineX server moved to %s", s)
 			h.API.Server = s
 			if h.OnServer != nil {
 				h.OnServer(s)
@@ -220,7 +220,7 @@ func (h *Helper) Run(ctx context.Context) error {
 		case revoked(err):
 			return ErrRevoked
 		case err != nil && ctx.Err() == nil:
-			h.Log.Printf("cannot reach Tellex: %v", err)
+			h.Log.Printf("cannot reach DineX: %v", err)
 			wait = min(wait*2, h.MaxWait)
 		case n > 0:
 			wait = 0 // more may be waiting
@@ -309,7 +309,7 @@ func (h *Helper) print(j Job) error {
 		data = append(data, drawerKick...)
 	}
 	copies := max(1, min(j.Copies, 5))
-	title := "Tellex " + j.Kind
+	title := "DineX " + j.Kind
 	if j.Title != "" {
 		title += " " + j.Title
 	}

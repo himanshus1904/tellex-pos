@@ -74,7 +74,7 @@ abstract class BaseViewModel(protected val events: AppEvents) : ViewModel() {
             } catch (e: PosError) {
                 events.error(e.msg); onError(e)
             } catch (e: Exception) {
-                Log.e("Tellex", "Unexpected error", e)
+                Log.e("DineX", "Unexpected error", e)
                 events.error(L("Something went wrong. Please try again. (${e.javaClass.simpleName})", "कुछ गड़बड़ हुई। कृपया दोबारा कोशिश करें। (${e.javaClass.simpleName})")); onError(e)
             } finally {
                 if (single) _busy.value = false

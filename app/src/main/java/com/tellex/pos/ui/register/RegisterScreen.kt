@@ -46,6 +46,7 @@ import com.tellex.pos.ui.LocalLang
 import com.tellex.pos.ui.components.BigButton
 import com.tellex.pos.ui.components.BtnKind
 import com.tellex.pos.ui.components.ChoiceRow
+import com.tellex.pos.ui.components.CopyrightLine
 import com.tellex.pos.ui.components.FormColumn
 import com.tellex.pos.ui.components.TxField
 import com.tellex.pos.ui.theme.TxColors
@@ -90,14 +91,14 @@ fun RegisterScreen(onLang: (Lang) -> Unit, vm: RegisterViewModel = hiltViewModel
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Image(painterResource(R.drawable.tellex_logo), "Tellex", Modifier.height(52.dp).weight(1f), contentScale = ContentScale.Fit, alignment = Alignment.CenterStart)
+            Image(painterResource(R.drawable.dinex_logo), "DineX", Modifier.height(52.dp).weight(1f), contentScale = ContentScale.Fit, alignment = Alignment.CenterStart)
             ChoiceRow(listOf(Lang.EN to "English", Lang.HI to "हिंदी"), lang, onLang)
         }
-        FormColumn {
+        FormColumn(Modifier.weight(1f)) {
             Text(tr(L("Add this device", "यह डिवाइस जोड़ें")), style = MaterialTheme.typography.headlineSmall)
             Text(
-                tr(L("In the Tellex website, open Devices → Add device, choose Counter or Waiter phone, and scan the QR code shown there.",
-                    "Tellex वेबसाइट में डिवाइस → डिवाइस जोड़ें खोलें, काउंटर या वेटर फ़ोन चुनें, और वहाँ दिखा QR कोड स्कैन करें।")),
+                tr(L("In the DineX website, open Devices → Add device, choose Counter or Waiter phone, and scan the QR code shown there.",
+                    "DineX वेबसाइट में डिवाइस → डिवाइस जोड़ें खोलें, काउंटर या वेटर फ़ोन चुनें, और वहाँ दिखा QR कोड स्कैन करें।")),
                 style = MaterialTheme.typography.bodyLarge, color = TxColors.Muted,
             )
             if (unsent.isNotEmpty()) Text(
@@ -120,6 +121,7 @@ fun RegisterScreen(onLang: (Lang) -> Unit, vm: RegisterViewModel = hiltViewModel
                 }
             }
         }
+        CopyrightLine()
     }
 }
 

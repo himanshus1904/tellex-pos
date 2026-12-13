@@ -192,7 +192,7 @@ class UrbanPiperAdapter : Adapter {
 }
 
 /**
- * Tellex generic format: the integrator (or a test harness) posts an [AggOrderDto]-shaped JSON. We call back with a
+ * DineX generic format: the integrator (or a test harness) posts an [AggOrderDto]-shaped JSON. We call back with a
  * Bearer secret: POST {apiBase}/orders/{integratorId}/status {"status", "reason", "prepMinutes"}, POST /store, POST /items,
  * POST /menu (one call per platform, with "platform"), and GET /ping to test the connection.
  */
@@ -643,7 +643,7 @@ class Online(
     // ---------------------------------------------------------------- actions
 
     /**
-     * Accept / reject / ready from any counter, the browser counter or the website ([who]), or by Tellex itself when
+     * Accept / reject / ready from any counter, the browser counter or the website ([who]), or by DineX itself when
      * auto-accept is on ([who] null). Accepting creates the POS order and KOTs; ready bills it as paid online; both in
      * the same transaction as the state change, so the platform is never told something the restaurant did not do.
      * Repeats are harmless: [AggActionReq.requestId] answers a retry once; an order already in the wanted state returns

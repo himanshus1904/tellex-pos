@@ -1,0 +1,9 @@
+DineX
+Copyright © 2026 Tellex Communications Private Limited. All rights reserved.
+
+DineX is the product name; Tellex Communications Private Limited is the company that owns it.
+
+Third-party components keep their own licences:
+  - Inter typeface (SIL Open Font License 1.1): web/public/fonts/OFL.txt
+  - Lucide icons (ISC licence): web/public/fonts/LUCIDE-LICENSE.txt
+  - The libraries named in the Gradle, npm and Go dependency files, each under its own licence.

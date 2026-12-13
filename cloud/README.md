@@ -1,6 +1,6 @@
-# Tellex Cloud
+# DineX Cloud
 
-The one cloud Tellex runs for every restaurant. It runs on Kotlin, Ktor (CIO) and PostgreSQL.
+The one cloud DineX runs for every restaurant. It runs on Kotlin, Ktor (CIO) and PostgreSQL.
 
 It is the system of record for every restaurant. It provides:
 - the restaurant website's API (businesses, outlets, menu, staff, devices, reports, settings);
@@ -29,11 +29,11 @@ Migrations in `src/main/resources/db/V*.sql` are applied on start, once each, un
 | `TELLEX_DB_URL`, `TELLEX_DB_USER`, `TELLEX_DB_PASSWORD` | yes | PostgreSQL, as `jdbc:postgresql://host:5432/db` or the `postgres://user:password@host:5432/db` form that managed hosts hand out (the user and password inside it are used unless the two variables are set). Use a **non-superuser** role without `BYPASSRLS`, so row-level security applies; a `prod` or `staging` server refuses to start otherwise. A table owner is fine, because the tables are `FORCE`d. |
 | `TELLEX_PEPPER` | prod | At least 32 random characters. Mixed into OTP and token hashes. |
 | `TELLEX_SECRET_KEY` | prod | 32 bytes, base64. Encrypts integrator API secrets at rest. **Losing it means restaurants re-enter their integrator keys.** |
-| `TELLEX_ENV` | | `prod` (default). `staging`: a test server on the internet (real keys required; without an SMS provider the sign-in code is shown on screen; the website shows "Test server"; the Test integrator sends pretend online orders). Without an SMS provider it needs `TELLEX_TEST_PHONES` (comma-separated testers' mobiles; Tellex admins are always allowed) and refuses everyone else. **Never use a staging server for real restaurants.** `dev` / `test`: this computer only (a public `TELLEX_PUBLIC_URL` is refused). |
+| `TELLEX_ENV` | | `prod` (default). `staging`: a test server on the internet (real keys required; without an SMS provider the sign-in code is shown on screen; the website shows "Test server"; the Test integrator sends pretend online orders). Without an SMS provider it needs `TELLEX_TEST_PHONES` (comma-separated testers' mobiles; DineX admins are always allowed) and refuses everyone else. **Never use a staging server for real restaurants.** `dev` / `test`: this computer only (a public `TELLEX_PUBLIC_URL` is refused). |
 | `TELLEX_PUBLIC_URL` | | Public https address of this API (e.g. `https://api.example.in`), used in webhook and bill links. |
 | `TELLEX_WEB_URL` | yes for the website | Address of the website (e.g. `https://app.example.in`). Allowed to call the API with cookies, and used in device-registration links. |
 | `TELLEX_WEB_ORIGINS` | | Other website addresses allowed to call the API with cookies, comma separated (e.g. a staging site). `https://` only, plus `http://localhost…` for development. |
-| `TELLEX_ADMIN_PHONES` | | Comma-separated mobiles of Tellex staff who see the admin console. |
+| `TELLEX_ADMIN_PHONES` | | Comma-separated mobiles of DineX staff who see the admin console. |
 | `TELLEX_OTP_PROFILE`, `TELLEX_OTP_KEY`, `TELLEX_OTP_SENDER`, `TELLEX_OTP_ENTITY`, `TELLEX_OTP_TEMPLATE_ID`, `TELLEX_OTP_TEXT` | prod | SMS connection for login codes (an `HttpProfile` as JSON) and its DLT template (`{otp}`). |
 | `TELLEX_ALERT_TEXT`, `TELLEX_ALERT_TEMPLATE_ID` | | DLT template (`{outlet}`) for "outlet not uploading" owner alerts. |
 | `TELLEX_ALERT_<KIND>_TEXT`, `TELLEX_ALERT_<KIND>_TEMPLATE_ID` | | Same for `ORDER_WAITING` and `CHANNEL_FAILED`. |
@@ -118,11 +118,11 @@ Fees are then checked against the outlet's own rate card, which the restaurant s
 
 **Results.** Issues can be marked raised or resolved, with notes. "Check again" keeps those marks, and the CSV export cannot inject formulas into Excel.
 
-**Not yet confirmed:** Zomato and Swiggy do not publish their file formats. Header aliases must be confirmed against real files from Tellex customers.
+**Not yet confirmed:** Zomato and Swiggy do not publish their file formats. Header aliases must be confirmed against real files from DineX customers.
 
 ## AI Assistant (v2.3)
 
-**Who gets it.** The assistant is an add-on. It is off until Tellex staff add `AI` to an outlet's add-ons in the admin console (Plan & key), where the monthly question allowance is also set (default 300). Usage per outlet for the current month shows in the admin list. Restaurant owners cannot switch it on themselves.
+**Who gets it.** The assistant is an add-on. It is off until DineX staff add `AI` to an outlet's add-ons in the admin console (Plan & key), where the monthly question allowance is also set (default 300). Usage per outlet for the current month shows in the admin list. Restaurant owners cannot switch it on themselves.
 
 **Where it runs.** Only in the cloud. The owner portal calls `POST /v1/ai/chat`. The tablet calls `POST /v1/device/ai/chat` with its device token, sending the logged-in staff member's name and permissions. Browsers on the restaurant network (LAN dashboard, Windows app) go through the tablet's `POST /api/ai/chat`. Answers stream as `text/event-stream` with these events:
 - `start`, `plan`, `tool`, `delta`, `done` / `error`;

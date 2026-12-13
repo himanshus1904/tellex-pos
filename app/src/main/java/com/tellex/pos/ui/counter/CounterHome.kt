@@ -37,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -173,6 +174,7 @@ fun CounterHome(nav: NavHostController, waiter: Boolean = false, onLang: (() -> 
     var tab by rememberSaveable { mutableStateOf(0) }
     var showQueue by remember { mutableStateOf(false) }
     var showExpense by remember { mutableStateOf(false) }
+    var showAbout by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { vm.refresh() }
     val canBill = !waiter && vm.can(Perm.BILL_AND_PAY)
 
@@ -196,6 +198,7 @@ fun CounterHome(nav: NavHostController, waiter: Boolean = false, onLang: (() -> 
                 color = if (offline) TxColors.Danger else TxColors.Pay, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f),
             )
             if (floor != null && !floor!!.dayOpen && !waiter) StatusPill(tr(L("Day not started", "दिन शुरू नहीं हुआ")), TxColors.Running, TxColors.RunningSoft)
+            TextButton({ showAbout = true }) { Text(tr(L("About ${com.tellex.pos.core.Brand.PRODUCT}", "${com.tellex.pos.core.Brand.PRODUCT} के बारे में")), color = TxColors.Muted) }
         }
         if (!waiter) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (canBill) BigButton(tr(L("Quick bill", "क्विक बिल")), { nav.navigate(Routes.order("EXPRESS")) }, Modifier.weight(1f), icon = Icons.Filled.Bolt, height = 52.dp)
@@ -225,6 +228,7 @@ fun CounterHome(nav: NavHostController, waiter: Boolean = false, onLang: (() -> 
             }
         }
     }
+    if (showAbout) com.tellex.pos.ui.components.AboutDialog(reg, onDismiss = { showAbout = false })
     if (showExpense) ExpenseDialog(vm, onDismiss = { showExpense = false })
     if (showQueue) QueueDialog(queue, offline, onSend = { vm.sendNow() }, onDismiss = { showQueue = false })
 }

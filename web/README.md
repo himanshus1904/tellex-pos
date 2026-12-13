@@ -43,7 +43,7 @@ Steps, once the API has an address (for example `https://tellex-api.example.app`
    Then redeploy.
 3. On the API, set:
    - `TELLEX_ENV=staging`;
-   - `TELLEX_TEST_PHONES` to the testers' mobile numbers (only they, and Tellex admins, can sign in);
+   - `TELLEX_TEST_PHONES` to the testers' mobile numbers (only they, and DineX admins, can sign in);
    - `TELLEX_WEB_URL` to the Vercel address;
    - `TELLEX_PUBLIC_URL` to the API address;
    - real `TELLEX_PEPPER` and `TELLEX_SECRET_KEY`.

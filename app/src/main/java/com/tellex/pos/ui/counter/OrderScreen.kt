@@ -69,6 +69,7 @@ import com.tellex.pos.ui.components.ReasonDialog
 import com.tellex.pos.ui.components.TxField
 import com.tellex.pos.ui.components.TxTopBar
 import com.tellex.pos.ui.components.VegMark
+import com.tellex.pos.ui.theme.LocalBrand
 import com.tellex.pos.ui.theme.TxColors
 import com.tellex.pos.ui.tr
 import java.util.UUID
@@ -95,7 +96,7 @@ fun OrderScreen(nav: NavHostController, waiter: Boolean = false, vm: OrderViewMo
         var moving by remember { mutableStateOf(false) }
         TxTopBar(title, onBack = { nav.popBackStack() }, subtitle = o?.let { tr(L("Running: ${Money.format(it.amount)}", "चालू: ${Money.format(it.amount)}")) }) {
             if (o != null && o.type == "DINE_IN" && o.billId == null) TextButton({ vm.loadTables(); moving = true }) {
-                Text(tr(L("Move table", "टेबल बदलें")), color = androidx.compose.ui.graphics.Color.White)
+                Text(tr(L("Move table", "टेबल बदलें")), color = LocalBrand.current.onPrimaryDark)
             }
         }
         if (moving) MoveDialog(vm, onDismiss = { moving = false })
@@ -305,8 +306,8 @@ fun ItemChooserDialog(vm: OrderViewModel, item: SellItemDto) {
         groups.forEach { g -> if (p.addonsOf(g.id).count { it.id in picked } < g.minSelect) add(tr(L("Choose at least ${g.minSelect}: ${g.name}", "कम से कम ${g.minSelect} चुनें: ${g.name}"))) }
     }
     @Composable fun chip(label: String, sub: String, on: Boolean, onClick: () -> Unit) = Surface(
-        onClick = onClick, shape = MaterialTheme.shapes.medium, color = if (on) TxColors.BrandSoft else TxColors.Surface,
-        border = BorderStroke(if (on) 2.dp else 1.dp, if (on) TxColors.Brand else TxColors.Line), modifier = Modifier.heightIn(min = 56.dp),
+        onClick = onClick, shape = MaterialTheme.shapes.medium, color = if (on) LocalBrand.current.primarySoft else TxColors.Surface,
+        border = BorderStroke(if (on) 2.dp else 1.dp, if (on) LocalBrand.current.primaryText else TxColors.Line), modifier = Modifier.heightIn(min = 56.dp),
     ) {
         Box(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
             Column { Text(label, style = MaterialTheme.typography.titleSmall); if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = TxColors.Muted) }

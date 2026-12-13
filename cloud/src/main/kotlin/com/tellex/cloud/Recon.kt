@@ -36,7 +36,7 @@ class Recon(private val db: Db, private val settlements: Settlements) {
         val STATUSES = setOf("OPEN", "RAISED", "RESOLVED")
     }
 
-    /** The add-on must be on (Tellex support may always look); [change] = the caller may record payouts. */
+    /** The add-on must be on (DineX support may always look); [change] = the caller may record payouts. */
     private fun Tx.access(who: Who.OnWeb, change: Boolean) {
         val addons = one("SELECT addons FROM outlets WHERE id = ?", who.outletId) { it.getString(1) }.orEmpty()
         if (who.role != Roles.SUPPORT && ADDON !in addons.split(',').map { it.trim() })

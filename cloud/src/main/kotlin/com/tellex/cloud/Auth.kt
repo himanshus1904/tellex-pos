@@ -20,7 +20,7 @@ import java.util.UUID
 data class Me(val id: UUID, val phone: String, val name: String, val admin: Boolean) {
     val scope get() = Scope(accountId = id, admin = false)
     /**
-     * Database context for v3 website features. A Tellex admin may read any restaurant (support view): their code paths
+     * Database context for v3 website features. A DineX admin may read any restaurant (support view): their code paths
      * call Tenancy.requireOutlet/requireBusiness first, which audits the look and refuses every change.
      */
     val webScope get() = Scope(accountId = id, admin = admin)
@@ -51,7 +51,7 @@ class Auth(private val db: Db, private val cfg: CloudConfig) {
         const val OTP_MINUTES = 5L
         const val OTP_PER_DAY = 12L
     }
-    /** Sign-in codes Tellex sends in an hour, across everyone (TELLEX_OTP_HOURLY_MAX); beyond it sign-in waits. */
+    /** Sign-in codes DineX sends in an hour, across everyone (TELLEX_OTP_HOURLY_MAX); beyond it sign-in waits. */
     private val otpHourly = System.getenv("TELLEX_OTP_HOURLY_MAX")?.toLongOrNull()?.coerceAtLeast(10) ?: 3000L
 
     private fun hash(s: String) = Secrets.sha256(cfg.pepper + ":" + s)
@@ -59,13 +59,13 @@ class Auth(private val db: Db, private val cfg: CloudConfig) {
     suspend fun requestOtp(raw: String, ip: String): OtpRes {
         val phone = Phone.normalize(raw) ?: throw bad("Enter a valid 10-digit mobile number.", "BAD_PHONE")
         if (cfg.staging && codeOnScreen && phone !in cfg.testPhones && phone !in cfg.adminPhones)
-            throw ApiError(HttpStatusCode.Forbidden, "NOT_INVITED", "This is a test server for invited testers only. Ask Tellex to add your mobile number.")
+            throw ApiError(HttpStatusCode.Forbidden, "NOT_INVITED", "This is a test server for invited testers only. Ask DineX to add your mobile number.")
         val code = Secrets.otp()
         db.tx(Scope.SYSTEM) {
             val recentPhone = long("SELECT COUNT(*) FROM otp_requests WHERE phone = ? AND created_at > now() - interval '15 minutes'", phone)
             val recentIp = long("SELECT COUNT(*) FROM otp_requests WHERE ip = ? AND created_at > now() - interval '1 hour'", ip)
             if (recentPhone >= 5 || recentIp >= 30) throw ApiError(HttpStatusCode.TooManyRequests, "TOO_MANY", "Too many codes requested. Please wait 15 minutes.")
-            // a day's cap per phone (guessing stays hopeless) and an hourly ceiling for all of Tellex (SMS cost)
+            // a day's cap per phone (guessing stays hopeless) and an hourly ceiling for all of DineX (SMS cost)
             if (long("SELECT COUNT(*) FROM otp_requests WHERE phone = ? AND created_at > now() - interval '1 day'", phone) >= OTP_PER_DAY)
                 throw ApiError(HttpStatusCode.TooManyRequests, "TOO_MANY", "Too many codes for this number today. Please try again tomorrow or contact your Account Manager.")
             if (long("SELECT COUNT(*) FROM otp_requests WHERE created_at > now() - interval '1 hour'") >= otpHourly)
@@ -140,7 +140,7 @@ class Auth(private val db: Db, private val cfg: CloudConfig) {
         } ?: throw unauth()
     }
 
-    /** Tellex super admin: listed in platform_admins (managed in the admin console) or in TELLEX_ADMIN_PHONES (bootstrap). */
+    /** DineX super admin: listed in platform_admins (managed in the admin console) or in TELLEX_ADMIN_PHONES (bootstrap). */
     fun Tx.isAdmin(phone: String): Boolean =
         phone in cfg.adminPhones || one("SELECT 1 FROM platform_admins WHERE phone = ? AND active", phone) { true } == true
 

@@ -49,6 +49,9 @@ object Xlsx {
         row(t.cols.map { it.title }, header = true, bold = true)
         t.rows.forEach { row(it, header = false, bold = false) }
         t.totals?.let { row(it, header = false, bold = true) }
+        // a footer for people reading the file (CSV stays pure data so accounting imports are not disturbed)
+        r++
+        row(listOf(com.tellex.pos.core.Brand.poweredBy()), header = false, bold = false)
         sheet.append("</sheetData></worksheet>")
 
         val title = esc(t.title.take(31).replace(Regex("[\\\\/?*\\[\\]:]"), " "))
