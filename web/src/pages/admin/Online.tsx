@@ -8,7 +8,7 @@ import { ago, dateTime, isoDay, money, time } from '../../format'
 import { serverNow, useLive } from '../../live'
 import type { AggCall, AggOrder, ChannelRes, CheckRes, ItemRow, MenuAdmin, OnlineBoard, OnlineDetail, Prices } from '../../types'
 import { PLATFORM, STATE, OnlineList, StoreSwitches, useRing } from '../../ui/online'
-import { act, Check, confirmDialog, Empty, ErrorBox, Field, Input, Loaded, Modal, PageHead, Select, Tabs, toast, useAction, useLoad } from '../../ui/kit'
+import { act, Check, confirmDialog, Drawer, Empty, ErrorBox, Field, Input, Loaded, Modal, PageHead, Select, Tabs, toast, useAction, useLoad } from '../../ui/kit'
 import { useOutlet } from '../Console'
 import { useServerInfo } from '../../server'
 
@@ -200,7 +200,7 @@ function Detail({ id, onClose }: { id: number; onClose: () => void }) {
   const [raw, setRaw] = useState(false)
   const pretty = (s: string) => { try { return JSON.stringify(JSON.parse(s), null, 2) } catch { return s } }
   return (
-    <Modal title="Online order" wide onClose={onClose} foot={<button class="btn" onClick={onClose}>Close</button>}>
+    <Drawer title="Online order" wide onClose={onClose} foot={<button class="btn" onClick={onClose}>Close</button>}>
       <Loaded load={load}>{(d) => {
         const o = d.order
         const [label, cls] = STATE[o.state] ?? [o.state, 'grey']
@@ -250,7 +250,7 @@ function Detail({ id, onClose }: { id: number; onClose: () => void }) {
           </div>
         )
       }}</Loaded>
-    </Modal>
+    </Drawer>
   )
 }
 

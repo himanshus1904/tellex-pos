@@ -70,8 +70,8 @@ function Summary({ s }: { s: DaySummary }) {
           {line('Opening cash', money(wp.openingCash))}
           {line('Cash in − cash out (sales, dues, expenses)', money(s.cashIn))}
           {line('Expected in drawer', money(s.expectedCash), true)}
-          {wp.countedCash !== null && line('Counted at close', money(wp.countedCash))}
-          {wp.countedCash !== null && line('Difference', money(wp.countedCash - s.expectedCash), true)}
+          {wp.countedCash != null && line('Counted at close', money(wp.countedCash))}
+          {wp.countedCash != null && line('Difference', money(wp.countedCash - s.expectedCash), true)}
           {wp.note && <p class="small muted">Note: {wp.note}</p>}
         </div>
         <div class="card stack" style={{ gap: 6 }}>

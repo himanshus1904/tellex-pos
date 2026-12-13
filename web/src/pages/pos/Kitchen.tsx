@@ -7,6 +7,8 @@ import { since } from '../../format'
 import { useLive } from '../../live'
 import type { KitchenQueue, KitchenTicket } from '../../types'
 import { act, useLoad } from '../../ui/kit'
+import { Copyright } from '../../ui/chrome'
+import { Icon } from '../../ui/icons'
 import { DeviceGate, useDevice } from './device'
 
 const LATE_MIN = 15
@@ -25,6 +27,10 @@ function Kitchen() {
   const skew = useRef(0)
   const seen = useRef<Set<string> | null>(null)
   const [sections, setSections] = useState<[string, string][]>([])
+  // a person may switch the new-ticket sound off on a screen that sits in a noisy kitchen; it is kept on this screen
+  const [muted, setMuted] = useState(() => localStorage.getItem('dx.kitchen.mute') === '1')
+  const mutedRef = useRef(muted)
+  mutedRef.current = muted
 
   useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 15_000); return () => window.clearInterval(t) }, [])
   // a safety net: reload every minute even if a live ping was missed
@@ -40,7 +46,7 @@ function Kitchen() {
       setSections((old) => { const all = new Map([...old, ...m]); return [...all.entries()] })
     }
     const ids = new Set(q.tickets.map((t) => t.id))
-    if (seen.current && q.tickets.some((t) => !seen.current!.has(t.id))) beep()
+    if (seen.current && q.tickets.some((t) => !seen.current!.has(t.id)) && !mutedRef.current) beep()
     seen.current = ids
   }, [q, section])
 
@@ -57,6 +63,9 @@ function Kitchen() {
           {sections.map(([id, name]) => <button key={id} class={'pill' + (section === id ? ' on' : '')} onClick={() => pick(id)}>{name}</button>)}
         </div>
         <span class="grow" />
+        <button class="btn ghost small" aria-pressed={!muted} title={muted ? 'Sound is off' : 'Sound is on'}
+          onClick={() => { const m = !muted; setMuted(m); localStorage.setItem('dx.kitchen.mute', m ? '1' : '0'); if (!m) beep() }}>
+          <Icon name={muted ? 'mute' : 'volume'} size={16} />{muted ? 'Sound off' : 'Sound on'}</button>
         <span class={'live-dot' + (up ? '' : ' off')} title={up ? 'Live' : 'Reconnecting'} />
         <span class="small">{q ? q.tickets.length + ' open' : ''}</span>
       </div>
@@ -96,6 +105,7 @@ function Kitchen() {
           )
         })}
       </div>
+      <Copyright class="pos-foot" />
     </div>
   )
 }

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'preact/hooks'
 import { api } from '../../api'
+import { BRAND } from '../../brand'
 import { ago } from '../../format'
 import type { DeviceCode, DeviceRow } from '../../types'
 import { act, confirmDialog, Empty, ErrorBox, Field, Input, Loaded, Modal, PageHead, Qr, useAction, useLoad } from '../../ui/kit'
@@ -92,14 +93,18 @@ function AddDevice({ onClose }: { onClose: () => void }) {
       <Modal title={`Add ${kindLabel(code.kind).toLowerCase()}`} onClose={onClose} foot={<button class="btn" onClick={onClose}>Done</button>}>
         {left > 0 ? (
           <>
-            {browser ? (
-              <p>On the {code.kind === 'POS_WEB' ? 'counter computer' : 'screen'}, open this link (or scan the QR):<br />
-                <a href={code.webLink} target="_blank" rel="noopener noreferrer" class="mono small">{code.webLink}</a></p>
-            ) : code.kind === 'PRINTER' ? (
-              <p>Open the DineX print helper on the computer and enter this code, or scan the QR.</p>
-            ) : (
-              <p>Open the DineX app on the device, tap <b>Register this device</b> and scan the QR, or type the code.</p>
-            )}
+            <ol class="steps">
+              {browser ? (
+                <li><span>On the {code.kind === 'POS_WEB' ? 'counter computer' : 'screen'}, open this link or scan the QR.<br />
+                  <a href={code.webLink} target="_blank" rel="noopener noreferrer" class="mono small">{code.webLink}</a></span></li>
+              ) : code.kind === 'PRINTER' ? (
+                <li><span>Open the {BRAND.product} print helper on the computer.</span></li>
+              ) : (
+                <li><span>Open the {BRAND.product} app on the device and tap <b>Register this device</b>.</span></li>
+              )}
+              <li><span>{browser ? 'The browser sets itself up.' : 'Scan the QR below, or type the code.'}</span></li>
+              <li><span>The device appears in your list. This code works once.</span></li>
+            </ol>
             <Qr text={browser ? code.webLink : code.appLink} label="Registration code" />
             <div class="bigcode" data-testid="device-code">{code.code}</div>
             <p class="muted small" style={{ textAlign: 'center' }}>Works once. Ends in {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}.</p>

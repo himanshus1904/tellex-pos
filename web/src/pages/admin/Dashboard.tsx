@@ -38,7 +38,7 @@ export function DashboardPage() {
         {several && <Select label="Outlets" value={scope} onValue={(v) => { setScope(v as Scope); if (v === 'all') setWhen('range') }}
           options={[['outlet', 'This outlet'], ['all', 'All outlets']]} />}
         {scope === 'outlet' && <Select label="Show" value={when.startsWith('day:') ? when : 'range'} onValue={setWhen}
-          options={[['day:', 'Current business day'], ...periods.filter((p) => p.to !== null).slice(0, 14).map((p): [string, string] => [p.id.replace('wp:', 'day:'), p.label]), ['range', 'Dates…']]} />}
+          options={[['day:', 'Current business day'], ...periods.filter((p) => p.to != null).slice(0, 14).map((p): [string, string] => [p.id.replace('wp:', 'day:'), p.label]), ['range', 'Dates…']]} />}
       </PageHead>
       {!dayMode && <div class="card" style={{ marginBottom: 14 }}><RangePicker value={range} onValue={setRange} /></div>}
       <Loaded load={dash}>{(d) => <DashboardView d={d} />}</Loaded>

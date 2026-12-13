@@ -16,7 +16,8 @@ export interface ThemeTokens {
 }
 /** What the Colours screen shows: the pick, the set every screen will use, and anything worth telling the owner. */
 export interface ThemeDto {
-  pick: string | null; isDefault: boolean; tokens: ThemeTokens; adjust: '' | 'DARKENED' | 'DARK_TEXT'; warnings: string[]; updatedAt: number | null
+  /** The server leaves out what is empty, so a missing pick/updatedAt means none. */
+  pick?: string | null; isDefault: boolean; tokens: ThemeTokens; adjust?: '' | 'DARKENED' | 'DARK_TEXT'; warnings: string[]; updatedAt?: number | null
 }
 export interface Business { id: Id; name: string; role: string; status: string; city: string; outlets: OutletSummary[]; theme?: ThemeTokens | null }
 export interface MeRes { account: Account; outlets: unknown[] }

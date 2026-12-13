@@ -7,6 +7,8 @@ import { dateTime, money, since, time } from '../../format'
 import { serverNow, useLive } from '../../live'
 import type { BillBrief, BillDto, DayRes, Floor, FloorTable, JobStatus, OnlineBoard, OrderBrief, SellMenu } from '../../types'
 import { OnlineList, PLATFORM, StoreSwitches, useRing } from '../../ui/online'
+import { Copyright } from '../../ui/chrome'
+import { Icon } from '../../ui/icons'
 import { act, confirmDialog, Empty, ErrorBox, Field, Input, Loaded, Modal, MoneyInput, useAction, useLoad } from '../../ui/kit'
 import { DeviceGate, useDevice, withApproval } from './device'
 import { OrderScreen, TYPE_LABEL } from './Order'
@@ -36,29 +38,33 @@ function Pos() {
   return (
     <div class="pos">
       <div class="pos-bar">
+        <img class="pos-mark" src="/mark.svg" alt="" />
         <h1>{d.hello.outletName}</h1>
         <span class="badge grey">{d.hello.label}</span>
-        <div class="row" style={{ gap: 6 }}>
-          <button class={'btn ghost small'} onClick={() => setView({ v: 'floor' })}>Tables</button>
-          <button class="btn ghost small" onClick={() => setView({ v: 'order', type: 'TAKEAWAY', table: null, orderId: null })}>+ Takeaway</button>
-          <button class="btn ghost small" onClick={() => setView({ v: 'order', type: 'DELIVERY', table: null, orderId: null })}>+ Delivery</button>
-          {hasOnline && online.data?.connected && <button class={'btn small ' + (waiting.length ? 'danger' : 'ghost')} onClick={() => setView({ v: 'online' })}>
+        <nav class="pos-nav" aria-label="Counter">
+          <button class={'btn ghost small' + (view.v === 'floor' ? ' on' : '')} onClick={() => setView({ v: 'floor' })}>Tables</button>
+          <button class={'btn ghost small' + (view.v === 'order' && view.type === 'TAKEAWAY' ? ' on' : '')} onClick={() => setView({ v: 'order', type: 'TAKEAWAY', table: null, orderId: null })}>+ Takeaway</button>
+          <button class={'btn ghost small' + (view.v === 'order' && view.type === 'DELIVERY' ? ' on' : '')} onClick={() => setView({ v: 'order', type: 'DELIVERY', table: null, orderId: null })}>+ Delivery</button>
+          {hasOnline && online.data?.connected && <button class={'btn small ' + (waiting.length ? 'danger' : 'ghost') + (view.v === 'online' ? ' on' : '')} onClick={() => setView({ v: 'online' })}>
             Online{waiting.length > 0 ? ` (${waiting.length} new)` : ''}</button>}
-          <button class="btn ghost small" onClick={() => setView({ v: 'bills' })}>Bills</button>
-          {d.can('MANAGE_DAY') && <button class="btn ghost small" onClick={() => setView({ v: 'day' })}>Day</button>}
-        </div>
+          <button class={'btn ghost small' + (view.v === 'bills' ? ' on' : '')} onClick={() => setView({ v: 'bills' })}>Bills</button>
+          {d.can('MANAGE_DAY') && <button class={'btn ghost small' + (view.v === 'day' ? ' on' : '')} onClick={() => setView({ v: 'day' })}>Day</button>}
+        </nav>
         <span class="grow" />
         {(problems.data?.length ?? 0) > 0 && <PrintProblems list={problems.data!} reload={problems.reload} />}
         <span class={'live-dot' + (up ? '' : ' off')} title={up ? 'Live' : 'Reconnecting'} />
-        <span>{d.staff?.name}</span>
-        <button class="btn ghost small" onClick={() => void d.lock()}>Lock</button>
+        <span class="pos-user">{d.staff?.name}</span>
+        <button class="btn ghost small" onClick={() => void d.lock()}><Icon name="lock" size={15} />Lock</button>
       </div>
-      {waiting.length > 0 && view.v !== 'online' && (
-        <button class="online-banner" onClick={() => { ring.unlock(); setView({ v: 'online' }) }}>
-          New {waiting.map((o) => PLATFORM[o.platform] ?? 'online').join(', ')} order{waiting.length > 1 ? 's' : ''}: tap to see
+      {(waiting.length > 0 && view.v !== 'online') || ring.blocked ? (
+        <button class="online-banner" onClick={() => { ring.unlock(); if (waiting.length > 0) setView({ v: 'online' }) }}>
+          <Icon name="bell" size={18} />
+          {waiting.length > 0 && view.v !== 'online'
+            ? `New ${waiting.map((o) => PLATFORM[o.platform] ?? 'online').join(', ')} order${waiting.length > 1 ? 's' : ''}: tap to see`
+            : 'Tap here to turn on the sound for new online orders'}
+          {ring.blocked && waiting.length > 0 && view.v !== 'online' && <span class="small">· also turns on the sound</span>}
         </button>
-      )}
-      {ring.blocked && <button class="online-banner" onClick={ring.unlock}>Tap here to turn on the sound for new online orders</button>}
+      ) : null}
       <div class="pos-body">
         {!menu.data ? <div class="floor"><Loaded load={menu}>{() => null}</Loaded></div>
           : view.v === 'order' ? <OrderScreen key={(view.orderId ?? '') + (view.table?.id ?? '') + view.type} menu={menu.data} type={view.type} tableId={view.table?.id ?? null}
@@ -68,6 +74,7 @@ function Pos() {
           : view.v === 'day' ? <DayView />
           : <FloorView open={(type, table, orderId) => setView({ v: 'order', type, table, orderId })} />}
       </div>
+      <Copyright class="pos-foot" />
     </div>
   )
 }

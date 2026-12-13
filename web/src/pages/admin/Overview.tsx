@@ -98,7 +98,7 @@ export function Overview() {
             <div class="card">
               <h2>Devices</h2>
               <div class="grid3">{active.map((d) => {
-                const fresh = d.lastSeen !== null && Date.now() - d.lastSeen < 5 * 60_000
+                const fresh = d.lastSeen != null && Date.now() - d.lastSeen < 5 * 60_000
                 return (
                   <div key={d.id} class="row">
                     <span class={'live-dot' + (fresh ? '' : ' off')} />

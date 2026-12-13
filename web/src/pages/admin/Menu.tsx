@@ -7,9 +7,7 @@ import { useLive } from '../../live'
 import type {
   AddonGroupRow, AddonOptionRow, CategoryRow, ItemRow, MenuAdmin, MenuImportRes, PriceOverride, Prices, VariantRow,
 } from '../../types'
-import {
-  act, Check, confirmDialog, Empty, ErrorBox, Field, Input, Invalid, Loaded, Modal, PageHead, Select, Tabs, toast, useAction, useLoad, Veg,
-} from '../../ui/kit'
+import { act, Check, confirmDialog, Drawer, Empty, ErrorBox, Field, Input, Invalid, Loaded, Modal, PageHead, Select, Tabs, toast, useAction, useLoad, Veg } from '../../ui/kit'
 import { useOutlet } from '../Console'
 
 // ---------------------------------------------------------------- prices typed as text, parsed exactly on save
@@ -159,13 +157,13 @@ function ItemEditor({ m, item, defaultCat, onClose, onSaved }: {
 }) {
   const [tab, setTab] = useState<ETab>('item')
   return (
-    <Modal title={item ? item.name : 'New item'} onClose={onClose} wide>
+    <Drawer title={item ? item.name : 'New item'} onClose={onClose} wide>
       {item && <Tabs tabs={[['item', 'Item'], ['outlet', 'This outlet'], ['sizes', 'Sizes'], ['addons', 'Add-ons']]} on={tab} set={setTab} />}
       {tab === 'item' && <ItemForm m={m} item={item} defaultCat={defaultCat} onSaved={onSaved} />}
       {item && tab === 'outlet' && <OutletForm m={m} item={item} onSaved={() => onSaved(item.id)} />}
       {item && tab === 'sizes' && <Sizes m={m} item={item} onSaved={() => onSaved(item.id)} />}
       {item && tab === 'addons' && <ItemGroups m={m} item={item} onSaved={() => onSaved(item.id)} />}
-    </Modal>
+    </Drawer>
   )
 }
 

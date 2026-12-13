@@ -5,7 +5,7 @@ import { api, qs } from '../../api'
 import { date, dateTime, isoDay, money, pct, time } from '../../format'
 import { useLive } from '../../live'
 import type { BillBrief, BillDto } from '../../types'
-import { Empty, Field, Input, Loaded, Modal, PageHead, Select, useLoad } from '../../ui/kit'
+import { Drawer, Empty, Field, Input, Loaded, PageHead, Select, useLoad } from '../../ui/kit'
 import { useOutlet } from '../Console'
 
 type Preset = 'today' | 'yesterday' | 'week' | 'month' | 'custom'
@@ -124,12 +124,12 @@ const JOB: Record<string, [string, string]> = {
 export function BillModal({ base, billId, onClose }: { base: string; billId: string; onClose: () => void }) {
   const load = useLoad(() => api.get<BillDto>(`${base}/bills/${billId}`), [base, billId])
   return (
-    <Modal title="Bill" onClose={onClose} wide foot={<>
+    <Drawer title="Bill" onClose={onClose} wide foot={<>
       <button class="btn ghost" onClick={onClose}>Close</button>
       <button class="btn" onClick={() => window.print()} disabled={!load.data}>Print</button>
     </>}>
       <Loaded load={load}>{(b) => <BillView b={b} />}</Loaded>
-    </Modal>
+    </Drawer>
   )
 }
 

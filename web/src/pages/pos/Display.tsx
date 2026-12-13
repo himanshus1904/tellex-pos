@@ -5,6 +5,7 @@ import { api } from '../../api'
 import { useLive } from '../../live'
 import type { KitchenQueue } from '../../types'
 import { useLoad } from '../../ui/kit'
+import { Copyright } from '../../ui/chrome'
 import { DeviceGate, useDevice } from './device'
 
 export function DisplayApp() {
@@ -35,6 +36,7 @@ function Display() {
         <div class="display-col"><h2>Preparing · बन रहा है</h2><div class="nums">{show(false)}</div></div>
         <div class="display-col ready"><h2>Ready · तैयार है</h2><div class="nums">{show(true)}</div></div>
       </div>
+      <Copyright class="pos-foot" />
     </div>
   )
 }

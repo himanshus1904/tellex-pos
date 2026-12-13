@@ -37,16 +37,17 @@ function Editor({ initial, onSaved }: { initial: ThemeDto; onSaved: (d: ThemeDto
   const [previewError, setPreviewError] = useState<unknown>(null)
   const a = useAction()
   const seq = useRef(0)
+  const asked = useRef(saved)   // the colour the preview already shows
 
   const choose = (hex: string) => { setColour(hex); setText(hex) }
   // ask the server what this colour becomes (a quarter of a second after the last change; stale answers are dropped)
   useEffect(() => {
-    if (colour === (preview.pick ?? DEFAULT_PICK) && preview.pick !== null) return
+    if (colour === asked.current) return
     const mine = ++seq.current
     const t = window.setTimeout(async () => {
       try {
         const r = await api.post<ThemeDto>(`/v1/businesses/${biz}/theme/preview`, { primary: colour })
-        if (mine === seq.current) { setPreview(r); setPreviewError(null) }
+        if (mine === seq.current) { asked.current = colour; setPreview(r); setPreviewError(null) }
       } catch (e) { if (mine === seq.current) setPreviewError(e) }
     }, 250)
     return () => window.clearTimeout(t)
@@ -57,14 +58,14 @@ function Editor({ initial, onSaved }: { initial: ThemeDto; onSaved: (d: ThemeDto
 
   const save = () => a.run(async () => {
     const r = await api.put<ThemeDto>(`/v1/businesses/${biz}/theme`, { primary: colour })
-    onSaved(r); setPreview(r)
+    onSaved(r); setPreview(r); asked.current = colour
     await session.reload()   // the business list carries the colour set; the page changes at once
   }, 'Colour saved')
   const reset = async () => {
     if (!(await confirmDialog(`Go back to the ${BRAND.product} purple?`, 'Every screen of this restaurant changes back.', 'Go back', false))) return
     await a.run(async () => {
       const r = await api.del<ThemeDto>(`/v1/businesses/${biz}/theme`)
-      onSaved(r); setPreview(r); choose(DEFAULT_PICK)
+      onSaved(r); setPreview(r); asked.current = DEFAULT_PICK; choose(DEFAULT_PICK)
       await session.reload()
     }, `Back to the ${BRAND.product} purple`)
   }

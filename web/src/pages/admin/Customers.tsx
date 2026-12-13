@@ -5,7 +5,7 @@ import { api, qs, requestId } from '../../api'
 import { cleanPhone, date, money } from '../../format'
 import { useLive } from '../../live'
 import type { Customer, CustomerIn, LedgerRow, ReceiptRes, TopUpRes } from '../../types'
-import { Check, Empty, ErrorBox, Field, Input, Invalid, Loaded, Modal, MoneyInput, PageHead, Select, Tabs, toast, useAction, useLoad } from '../../ui/kit'
+import { Check, Drawer, Empty, ErrorBox, Field, Input, Invalid, Loaded, Modal, MoneyInput, PageHead, Select, Tabs, toast, useAction, useLoad } from '../../ui/kit'
 import { useOutlet } from '../Console'
 
 const MODES: [string, string][] = [['CASH', 'Cash'], ['UPI', 'UPI'], ['CARD', 'Card']]
@@ -137,7 +137,7 @@ function CustomerDetail({ base, id, canEdit, onClose, onEdit, onChanged }: {
   const changed = () => { cust.reload(); ledger.reload(); onChanged() }
 
   return (
-    <Modal title="Customer" onClose={onClose} wide>
+    <Drawer title="Customer" onClose={onClose} wide>
       <Loaded load={cust}>{(c) => (
         <div class="stack">
           <div class="row top">
@@ -182,7 +182,7 @@ function CustomerDetail({ base, id, canEdit, onClose, onEdit, onChanged }: {
           )}</Loaded>
         </div>
       )}</Loaded>
-    </Modal>
+    </Drawer>
   )
 }
 
