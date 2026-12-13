@@ -60,7 +60,7 @@ function Pos() {
         <button class="online-banner" onClick={() => { ring.unlock(); if (waiting.length > 0) setView({ v: 'online' }) }}>
           <Icon name="bell" size={18} />
           {waiting.length > 0 && view.v !== 'online'
-            ? `New ${waiting.map((o) => PLATFORM[o.platform] ?? 'online').join(', ')} order${waiting.length > 1 ? 's' : ''}: tap to see`
+            ? `New ${[...new Set(waiting.map((o) => PLATFORM[o.platform] ?? 'online'))].join(', ')} order${waiting.length > 1 ? 's' : ''}: tap to see`
             : 'Tap here to turn on the sound for new online orders'}
           {ring.blocked && waiting.length > 0 && view.v !== 'online' && <span class="small">· also turns on the sound</span>}
         </button>
