@@ -15,7 +15,7 @@ fun tr(l: L, vararg args: Any?): String = l.fmt(LocalLang.current, *args)
 
 /** All shared UI strings, English + Hindi side by side. */
 object T {
-    val appName = L("DineX", "DineX")
+    val appName = L("DineX", "डाइनएक्स")
     val save = L("Save", "सेव करें")
     val cancel = L("Cancel", "रद्द करें")
     val close = L("Close", "बंद करें")

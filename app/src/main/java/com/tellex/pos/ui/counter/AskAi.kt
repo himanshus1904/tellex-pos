@@ -152,7 +152,7 @@ fun AskAiTab(vm: AskAiViewModel = hiltViewModel()) {
             if (turns.isEmpty()) item {
                 Column(Modifier.padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(tr(L("Ask about sales, bills, items, cash or the kitchen, or how to do something in DineX. Hindi, English or Hinglish.",
-                        "बिक्री, बिल, आइटम, कैश या किचन के बारे में पूछें, या DineX में कोई काम कैसे करें। हिंदी, English या Hinglish।")), color = TxColors.Muted)
+                        "बिक्री, बिल, आइटम, कैश या किचन के बारे में पूछें, या डाइनएक्स में कोई काम कैसे करें। हिंदी, English या Hinglish।")), color = TxColors.Muted)
                     SUGGEST.forEach { s -> val q = tr(s); AssistChip(onClick = { vm.ask(q) }, label = { Text(q) }) }
                 }
             }

@@ -60,7 +60,7 @@ async function request<T>(method: string, path: string, body?: unknown, opts: Op
   // answering every address with its own page). Say so, rather than letting the screen fail on a missing field.
   if (res.ok && notJson) {
     throw new ApiError(502, 'NO_SERVER', 'The website cannot reach the DineX server. Please try again in a minute, or tell the DineX team.',
-      'वेबसाइट DineX सर्वर तक नहीं पहुँच पा रही। कृपया एक मिनट बाद फिर से करें।')
+      'वेबसाइट डाइनएक्स सर्वर तक नहीं पहुँच पा रही। कृपया एक मिनट बाद फिर से करें।')
   }
   if (!res.ok) {
     const b = (data ?? {}) as { error?: string; code?: string; hi?: string; perm?: string }

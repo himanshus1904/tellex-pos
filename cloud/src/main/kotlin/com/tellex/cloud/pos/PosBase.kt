@@ -92,7 +92,7 @@ internal fun Tx.requireCanSell(outlet: UUID) {
     val r = one("""SELECT o.status, o.plan_expires, o.timezone, b.status AS bstatus FROM outlets o JOIN businesses b ON b.id = o.business_id WHERE o.id = ?""", outlet) {
         val expires = it.getDate("plan_expires")?.toLocalDate()
         when {
-            it.getString("bstatus") == "STOPPED" -> L("This restaurant's DineX account is stopped. Contact your Account Manager.", "इस रेस्टोरेंट का DineX खाता बंद है। अपने अकाउंट मैनेजर से संपर्क करें।")
+            it.getString("bstatus") == "STOPPED" -> L("This restaurant's DineX account is stopped. Contact your Account Manager.", "इस रेस्टोरेंट का डाइनएक्स खाता बंद है। अपने अकाउंट मैनेजर से संपर्क करें।")
             it.getString("status") == "SUSPENDED" -> L("This outlet is paused. Contact your Account Manager.", "यह आउटलेट रोका गया है। अपने अकाउंट मैनेजर से संपर्क करें।")
             expires != null && expires.isBefore(java.time.LocalDate.now(TimeUtil.zoneOf(it.getString("timezone")))) ->
                 L("The plan has ended. Contact your Account Manager to renew.", "प्लान खत्म हो गया है। रिन्यू करने के लिए अपने अकाउंट मैनेजर से संपर्क करें।")

@@ -106,7 +106,7 @@ class DeviceStore @Inject constructor(@ApplicationContext ctx: Context) {
 
     companion object {
         private val badLink = L("This is not a DineX device code. Make a new one in the website: Devices → Add device.",
-            "यह DineX डिवाइस कोड नहीं है। वेबसाइट में नया बनाएँ: डिवाइस → डिवाइस जोड़ें।")
+            "यह डाइनएक्स डिवाइस कोड नहीं है। वेबसाइट में नया बनाएँ: डिवाइस → डिवाइस जोड़ें।")
 
         /** The QR shows dinex://register?server=https://api…&code=ABCD2345; a code made before the rename starts with tellexpos:// and still works. */
         fun parseQr(text: String): RegisterCode {

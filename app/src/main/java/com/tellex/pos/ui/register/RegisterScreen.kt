@@ -98,7 +98,7 @@ fun RegisterScreen(onLang: (Lang) -> Unit, vm: RegisterViewModel = hiltViewModel
             Text(tr(L("Add this device", "यह डिवाइस जोड़ें")), style = MaterialTheme.typography.headlineSmall)
             Text(
                 tr(L("In the DineX website, open Devices → Add device, choose Counter or Waiter phone, and scan the QR code shown there.",
-                    "DineX वेबसाइट में डिवाइस → डिवाइस जोड़ें खोलें, काउंटर या वेटर फ़ोन चुनें, और वहाँ दिखा QR कोड स्कैन करें।")),
+                    "डाइनएक्स वेबसाइट में डिवाइस → डिवाइस जोड़ें खोलें, काउंटर या वेटर फ़ोन चुनें, और वहाँ दिखा QR कोड स्कैन करें।")),
                 style = MaterialTheme.typography.bodyLarge, color = TxColors.Muted,
             )
             if (unsent.isNotEmpty()) Text(
