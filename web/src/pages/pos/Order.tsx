@@ -97,7 +97,7 @@ export function OrderScreen({ menu, type, tableId, tableName, orderId: startId, 
         </div>
         <div class="item-grid">
           {items.map((i) => (
-            <button key={i.id} class={'item' + (i.available ? '' : ' out')} onClick={() => tap(i)}>
+            <button key={i.id} data-testid="menu-item" class={'item' + (i.available ? '' : ' out')} onClick={() => tap(i)}>
               <div class="row" style={{ gap: 6, flexWrap: 'nowrap' }}><Veg veg={i.isVeg} /><b class="grow">{i.name}</b></div>
               {i.nameHi && <span class="small muted hi">{i.nameHi}</span>}
               <span class="p num">{money(priceFor(i.prices, type))}{i.trackStock ? <span class="small muted"> · {i.stockQty} left</span> : null}</span>

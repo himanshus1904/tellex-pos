@@ -55,7 +55,7 @@ export function Login() {
             <h1>Enter the code</h1>
             <p class="muted">{sent.testCode ? <>Test server: no SMS is sent. The code for {p} is filled in below.</> : <>We sent a 6-digit code by SMS to {p}.</>} <button type="button" class="link" onClick={() => { setSent(null); setCode('') }}>Change number</button></p>
             <Field label="Code">
-              <Input class="code" value={code} onValue={(v) => setCode(v.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" autoFocus />
+              <Input class="code" data-testid="otp-code" value={code} onValue={(v) => setCode(v.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" autoFocus />
             </Field>
             <Field label="Your name" hint="Only needed the first time.">
               <Input value={name} onValue={setName} autoComplete="name" maxLength={60} />

@@ -4,3 +4,5 @@ dist/
 .env.*
 !.env.example
 .vercel
+e2e/shots/
+e2e/*.log

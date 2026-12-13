@@ -101,7 +101,7 @@ function AddDevice({ onClose }: { onClose: () => void }) {
               <p>Open the Tellex app on the device, tap <b>Register this device</b> and scan the QR, or type the code.</p>
             )}
             <Qr text={browser ? code.webLink : code.appLink} label="Registration code" />
-            <div class="bigcode">{code.code}</div>
+            <div class="bigcode" data-testid="device-code">{code.code}</div>
             <p class="muted small" style={{ textAlign: 'center' }}>Works once. Ends in {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}.</p>
           </>
         ) : (

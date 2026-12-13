@@ -8,7 +8,9 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "e2e": "node e2e/run.mjs",
+    "e2e:shots": "node e2e/run.mjs shots"
   },
   "dependencies": {
     "preact": "11.3.0",
@@ -17,6 +19,7 @@
   },
   "devDependencies": {
     "@preact/preset-vite": "2.10.6",
+    "puppeteer-core": "26.1.0",
     "typescript": "7.0.2",
     "vite": "8.4.2",
     "vitest": "5.1.2"

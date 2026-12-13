@@ -95,7 +95,7 @@ function FloorView({ open }: { open: (type: string, table: FloorTable | null, or
                 const o = t.order
                 const cls = !o ? '' : o.billId ? ' billed' : ' busy'
                 return (
-                  <button key={t.id} class={'tbl' + cls + (o?.billRequested ? ' ask' : '')} onClick={() => open('DINE_IN', t, o?.id ?? null)}>
+                  <button key={t.id} data-testid="table" class={'tbl' + cls + (o?.billRequested ? ' ask' : '')} onClick={() => open('DINE_IN', t, o?.id ?? null)}>
                     <b>{t.name}</b>
                     {o ? <>
                       <span class="num">{money(o.billTotal ?? o.amount)}</span>
@@ -111,7 +111,7 @@ function FloorView({ open }: { open: (type: string, table: FloorTable | null, or
             {f.others.length > 0 && <>
               <h2>Takeaway, delivery & online</h2>
               <div class="tables">{f.others.map((o: OrderBrief) => (
-                <button key={o.id} class={'tbl' + (o.billId ? ' billed' : ' busy')} onClick={() => open(o.type, null, o.id)}>
+                <button key={o.id} data-testid="open-order" class={'tbl' + (o.billId ? ' billed' : ' busy')} onClick={() => open(o.type, null, o.id)}>
                   <b>#{o.no} · {TYPE_LABEL[o.type] ?? o.type}</b>
                   <span class="num">{money(o.billTotal ?? o.amount)}</span>
                   <span class="small muted">{o.customerName || o.platformRef || since(o.since, now + skew)}</span>
