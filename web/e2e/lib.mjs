@@ -11,7 +11,7 @@ export const API = process.env.E2E_API || 'http://localhost:8080'
 export const SHOT_DIR = process.env.E2E_SHOTS || new URL('./shots/', import.meta.url).pathname
 
 /** Fixed test numbers: the local test server lists them as testers (see run.mjs). */
-export const PHONES = { counter: '9800000001', online: '9800000002', payout: '9800000003', shots: '9800000004', setup: '9800000005' }
+export const PHONES = { counter: '9800000001', online: '9800000002', payout: '9800000003', shots: '9800000004', setup: '9800000005', colours: '9800000006' }
 /** Admin numbers (one per flow: the sign-in code can be asked for once every 30 seconds per number). */
 export const ADMINS = { online: '9000000001', payout: '9000000002', shots: '9000000003' }
 

@@ -7,7 +7,8 @@ import { useCallback, useContext, useEffect, useRef, useState } from 'preact/hoo
 import { api, ApiError, DEVICE_OUT, STAFF_OUT } from '../../api'
 import type { ApproveRes, DeviceHello, DeviceRegisterRes, StaffBrief, StaffLoginRes } from '../../types'
 import { ErrorBox, errText, Field, Input, Modal, useAction } from '../../ui/kit'
-import { stopLive } from '../../live'
+import { stopLive, useLive } from '../../live'
+import { applyTheme, rememberedTheme, rememberTheme } from '../../theme'
 import '../../styles/pos.css'
 
 export interface DeviceSession {
@@ -41,6 +42,8 @@ export async function registerBrowser(code: string): Promise<DeviceRegisterRes> 
 export function DeviceGate({ kinds, needsStaff, children }: { kinds: string[]; needsStaff: boolean; children: ComponentChildren }) {
   const [hello, setHello] = useState<DeviceHello | null>(null)
   const [state, setState] = useState<'loading' | 'unregistered' | 'wrongKind' | 'ready' | 'error'>('loading')
+  // this screen belongs to one restaurant: show its last colour before the first paint, then the server's current one
+  useState(() => { applyTheme(rememberedTheme()) })
   const [error, setError] = useState<unknown>(null)
 
   const load = useCallback(async () => {
@@ -49,12 +52,19 @@ export function DeviceGate({ kinds, needsStaff, children }: { kinds: string[]; n
       setHello(h)
       setState(kinds.includes(h.kind) ? 'ready' : 'wrongKind')
     } catch (e) {
-      if (e instanceof ApiError && e.status === 401) setState('unregistered')
+      if (e instanceof ApiError && e.status === 401) { applyTheme(null); rememberTheme(null); setState('unregistered') }
       else { setError(e); setState('error') }
     }
   }, [kinds.join(',')]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { void load() }, [load])
+  const themeKey = JSON.stringify(hello?.theme ?? null)
+  useEffect(() => {
+    if (!hello) return
+    applyTheme(hello.theme); rememberTheme(hello.theme)
+    return () => { applyTheme(null) }
+  }, [themeKey, !!hello]) // eslint-disable-line react-hooks/exhaustive-deps
+  useLive(state === 'ready' ? '/v1/live' : null, ['theme'], () => { void load() })
   useEffect(() => {
     const out = () => { stopLive(); setState('unregistered') }
     const staffOut = () => { void load() }

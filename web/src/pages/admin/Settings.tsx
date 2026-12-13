@@ -4,7 +4,8 @@ import { useState } from 'preact/hooks'
 import { api } from '../../api'
 import { parsePct, rupees } from '../../format'
 import type { OutletSettings } from '../../types'
-import { Check, ErrorBox, Field, Input, Invalid, Loaded, MoneyInput, PageHead, Select, useAction, useLoad } from '../../ui/kit'
+import { Check, ErrorBox, Field, Input, Invalid, Loaded, MoneyInput, PageHead, Segmented, Select, useAction, useLoad } from '../../ui/kit'
+import { ColoursPanel } from './Colours'
 import { useOutlet } from '../Console'
 
 /** Percent field bound to basis points; null while the text is not a valid percent. */
@@ -23,10 +24,15 @@ const CHARGE_TYPES: [string, string][] = [['NONE', 'No charge'], ['FIXED', 'Fixe
 export function SettingsPage() {
   const ctx = useOutlet()
   const load = useLoad(() => api.get<OutletSettings>(`${ctx.base}/settings`), [ctx.base])
+  // the colour belongs to the whole restaurant, so only its owner sees (and changes) it
+  const [tab, setTab] = useState<'billing' | 'colours'>('billing')
+  const owner = ctx.role === 'OWNER'
   return (
     <>
-      <PageHead title="Billing settings" sub="How the counter and waiter phones of this outlet work." />
-      <Loaded load={load}>{(s) => <SettingsForm initial={s} onSaved={load.set} />}</Loaded>
+      <PageHead title="Settings" sub={tab === 'colours' ? 'The colour of your restaurant on every screen.' : 'How the counter and waiter phones of this outlet work.'}>
+        {owner && <Segmented label="Settings" value={tab} onChange={setTab} options={[['billing', 'Billing'], ['colours', 'Colours']]} />}
+      </PageHead>
+      {tab === 'colours' && owner ? <ColoursPanel /> : <Loaded load={load}>{(s) => <SettingsForm initial={s} onSaved={load.set} />}</Loaded>}
     </>
   )
 }

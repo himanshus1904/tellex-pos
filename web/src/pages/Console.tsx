@@ -6,7 +6,8 @@ import { useContext, useEffect, useRef, useState } from 'preact/hooks'
 import { useLocation, useRoute } from 'preact-iso'
 import { findOutlet, useSession } from '../session'
 import type { Business, OutletSummary } from '../types'
-import { liveSocket } from '../live'
+import { liveSocket, useLive } from '../live'
+import { applyTheme } from '../theme'
 import { BRAND } from '../brand'
 import { Copyright, UserMenu } from '../ui/chrome'
 import { Icon, type IconName } from '../ui/icons'
@@ -106,6 +107,14 @@ export function Console() {
 
   useEffect(() => { setMenuOpen(false) }, [rest])
   useEffect(() => { if (!found) route('/', true) }, [found, route])
+  // this restaurant's colour, from the business list; the owner changing it anywhere pings 'theme' and the list is read again
+  const themeKey = found ? JSON.stringify(found.business.theme ?? null) : ''
+  useEffect(() => {
+    if (!found) return
+    applyTheme(found.business.theme)
+    return () => { applyTheme(null) }   // leaving the console (sign out, admin pages) is back to the default
+  }, [themeKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  useLive(found ? `/v1/live?outlet=${oid}` : null, ['theme'], () => { void s.reload() })
   if (!found) return null
 
   const role = found.outlet.role || found.business.role

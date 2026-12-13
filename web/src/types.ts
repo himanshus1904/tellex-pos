@@ -10,7 +10,15 @@ export interface OutletSummary {
   id: Id; name: string; status: string; plan: string; planExpires: string | null; addons: string[]
   usable: boolean; reason: string; setupDone: boolean; role: string
 }
-export interface Business { id: Id; name: string; role: string; status: string; city: string; outlets: OutletSummary[] }
+/** The restaurant's finished colour set, made by the server (never worked out here). Field names map to CSS variables in theme.ts. */
+export interface ThemeTokens {
+  primary: string; onPrimary: string; primaryText: string; primaryDark: string; onPrimaryDark: string; primarySoft: string; primaryMid: string; primaryBright: string
+}
+/** What the Colours screen shows: the pick, the set every screen will use, and anything worth telling the owner. */
+export interface ThemeDto {
+  pick: string | null; isDefault: boolean; tokens: ThemeTokens; adjust: '' | 'DARKENED' | 'DARK_TEXT'; warnings: string[]; updatedAt: number | null
+}
+export interface Business { id: Id; name: string; role: string; status: string; city: string; outlets: OutletSummary[]; theme?: ThemeTokens | null }
 export interface MeRes { account: Account; outlets: unknown[] }
 
 export interface OutletProfile {
@@ -47,6 +55,8 @@ export interface DeviceHello {
   deviceId: Id; kind: string; label: string; name: string; outletId: Id; outletName: string; businessId: Id; businessName: string
   entitlement: Entitlement; serverTime: number; server: string; timezone: string; idleLockMinutes: number; offlineLimitHours: number
   staff: StaffBrief | null; perms: string[]
+  /** The restaurant's colour set; missing = the DineX default. */
+  theme?: ThemeTokens | null
 }
 export interface StaffLoginRes { token: string; staff: StaffBrief; perms: string[]; idleMinutes: number }
 export interface ApproveRes { approval: string; approver: string }
