@@ -8,6 +8,7 @@
 #   4. local copies older than BACKUP_KEEP_DAYS are removed (the remote keeps its own lifecycle rules).
 # Without a recipient nothing is written: an unencrypted dump of customer phone numbers must not sit on the server.
 # Restore: age -d -i key.txt tellex-YYYYMMDD-HHMM.dump.age | pg_restore -d <empty database> --no-owner
+#   (age 1.4.0 or newer: the backup key is the post-quantum type)
 set -uo pipefail
 AT="${BACKUP_AT:-0230}"
 KEEP="${BACKUP_KEEP_DAYS:-14}"

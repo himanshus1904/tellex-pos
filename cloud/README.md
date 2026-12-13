@@ -69,10 +69,10 @@ docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
 
 The backup service (`deploy/backup.Dockerfile`, `deploy/backup.sh`) runs `pg_dump` daily at `BACKUP_AT`, encrypts the dump with [age](https://age-encryption.org) to `BACKUP_AGE_RECIPIENT`, keeps `BACKUP_KEEP_DAYS` days on the server and copies each file to `BACKUP_REMOTE` with rclone (configured through `RCLONE_CONFIG_OFFSITE_*`). A dump on the same disk is not a backup: set the off-site remote.
 
-- Make the key once on a computer you trust: `age-keygen -o tellex-backup.key`. Put only the printed public key (`age1…`) in `.env`. Keep the key file offline (password manager and a printed copy); without it no backup can be read.
+- Make the key once on a computer you trust: `age-keygen -o tellex-backup.key` (age 1.4 makes a post-quantum key, `age1pq1…`, which is long; that is expected). Put only the public key in `.env`; `age-keygen -y tellex-backup.key` shows it again at any time. **Never make a second key**: backups made with the first could then not be read. Keep the key file offline (password manager and a printed copy); without it no backup can be read.
 - Use a bucket where files cannot be overwritten or deleted for the retention period (object lock), so a stolen server cannot erase the history.
 - Without an `age1…` recipient the service refuses to write unencrypted dumps and logs why.
-- Test a restore every month: `age -d -i tellex-backup.key FILE.sql.age | psql NEW_DB`.
+- Test a restore every month with age 1.4.0 or newer: `age -d -i tellex-backup.key FILE.dump.age | pg_restore -d NEW_DB --no-owner`.
 
 Point the `api.` DNS record at the server before the first start, so Caddy can get the certificate. Health check: `GET /healthz` answers `ok`.
 
