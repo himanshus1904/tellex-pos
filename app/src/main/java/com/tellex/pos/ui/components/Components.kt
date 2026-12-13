@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -26,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.AlertDialog
@@ -70,6 +72,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.compositeOver
 import com.tellex.pos.core.Money
+import com.tellex.pos.core.L
 import com.tellex.pos.ui.T
 import com.tellex.pos.ui.theme.LocalBrand
 import com.tellex.pos.ui.theme.TxColors
@@ -91,28 +94,30 @@ fun BigButton(
     val content: @Composable RowScope.() -> Unit = {
         if (loading) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 3.dp, color = LocalContentColorFor(kind))
         else if (icon != null) Icon(icon, null, Modifier.size(24.dp))
-        if (icon != null || loading) Spacer(Modifier.width(10.dp))
+        if (icon != null || loading) Spacer(Modifier.width(8.dp))
         Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 2, textAlign = TextAlign.Center)
     }
     val mod = modifier.heightIn(min = height)
     val brand = LocalBrand.current
+    // tighter side padding than Material's 24dp, so three buttons in a row on a phone keep whole words
+    val pad = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
     when (kind) {
         BtnKind.DANGER -> OutlinedButton(
             onClick = onClick, enabled = enabled && !loading, modifier = mod, shape = MaterialTheme.shapes.medium,
             border = BorderStroke(2.dp, if (enabled) TxColors.Danger else TxColors.Line),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = TxColors.Danger), content = content,
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = TxColors.Danger), contentPadding = pad, content = content,
         )
         BtnKind.NEUTRAL -> OutlinedButton(
             onClick = onClick, enabled = enabled && !loading, modifier = mod, shape = MaterialTheme.shapes.medium,
             border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = TxColors.Ink), content = content,
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = TxColors.Ink), contentPadding = pad, content = content,
         )
         else -> Button(
             onClick = onClick, enabled = enabled && !loading, modifier = mod, shape = MaterialTheme.shapes.medium,
             colors = ButtonDefaults.buttonColors(
                 containerColor = when (kind) { BtnKind.PAY -> TxColors.Pay; BtnKind.INFO -> TxColors.Info; else -> brand.primary },
                 contentColor = if (kind == BtnKind.PAY || kind == BtnKind.INFO) Color.White else brand.onPrimary,
-            ), content = content,
+            ), contentPadding = pad, content = content,
         )
     }
 }
@@ -140,11 +145,37 @@ fun TxTopBar(title: String, onBack: (() -> Unit)? = null, subtitle: String? = nu
     )
 }
 
+/** One action of the top bar. */
+class BarItem(val text: String, val icon: ImageVector, val onClick: () -> Unit)
+
+/**
+ * The top bar's actions. On a wide screen all of them; on a phone the first [inline] and a "More" menu for the rest, so
+ * nothing is pushed off the edge of the screen (in Hindi the labels are longer still).
+ */
+@Composable
+fun RowScope.BarActions(items: List<BarItem>, inline: Int = 2) {
+    val narrow = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600
+    val shown = if (narrow && items.size > inline + 1) items.take(inline) else items
+    shown.forEach { BarAction(it.text, it.icon, it.onClick) }
+    if (shown.size < items.size) {
+        var open by remember { mutableStateOf(false) }
+        Box {
+            BarAction(tr(L("More", "और")), Icons.Filled.MoreVert) { open = true }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                items.drop(shown.size).forEach { i ->
+                    DropdownMenuItem(text = { Text(i.text) }, leadingIcon = { Icon(i.icon, null) }, onClick = { open = false; i.onClick() })
+                }
+            }
+        }
+    }
+}
+
 /** Icon + text action for the top bar (never icon-only). */
 @Composable
 fun BarAction(text: String, icon: ImageVector, onClick: () -> Unit) {
-    TextButton(onClick = onClick, colors = ButtonDefaults.textButtonColors(contentColor = LocalBrand.current.onPrimaryDark), modifier = Modifier.heightIn(min = 48.dp)) {
-        Icon(icon, null, Modifier.size(22.dp)); Spacer(Modifier.width(6.dp)); Text(text, style = MaterialTheme.typography.labelMedium)
+    TextButton(onClick = onClick, colors = ButtonDefaults.textButtonColors(contentColor = LocalBrand.current.onPrimaryDark), modifier = Modifier.heightIn(min = 48.dp),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) {
+        Icon(icon, null, Modifier.size(22.dp)); Spacer(Modifier.width(4.dp)); Text(text, style = MaterialTheme.typography.labelMedium, maxLines = 1)
     }
 }
 

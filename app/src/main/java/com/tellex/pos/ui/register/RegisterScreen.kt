@@ -91,7 +91,8 @@ fun RegisterScreen(onLang: (Lang) -> Unit, vm: RegisterViewModel = hiltViewModel
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Image(painterResource(R.drawable.dinex_logo), "DineX", Modifier.height(52.dp).weight(1f), contentScale = ContentScale.Fit, alignment = Alignment.CenterStart)
+            Image(painterResource(R.drawable.dinex_logo), "DineX", Modifier.height(30.dp), contentScale = ContentScale.Fit)
+            Spacer(Modifier.weight(1f))
             ChoiceRow(listOf(Lang.EN to "English", Lang.HI to "हिंदी"), lang, onLang)
         }
         FormColumn(Modifier.weight(1f)) {

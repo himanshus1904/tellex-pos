@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.tellex.pos.R
@@ -103,14 +104,18 @@ fun LoginScreen(onLang: (Lang) -> Unit, vm: LoginViewModel = hiltViewModel()) {
     LaunchedEffect(Unit) { vm.load() }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Image(painterResource(R.drawable.dinex_logo), "DineX", Modifier.height(48.dp).padding(end = 12.dp), contentScale = ContentScale.Fit)
-            Column(Modifier.weight(1f)) {
-                Text(reg?.outletName.orEmpty(), style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                Text(reg?.label.orEmpty() + if (offline) " · " + tr(L("No internet", "इंटरनेट नहीं")) else "", style = MaterialTheme.typography.bodyMedium,
-                    color = if (offline) TxColors.Danger else TxColors.Muted)
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Image(painterResource(R.drawable.dinex_logo), "DineX", Modifier.height(28.dp), contentScale = ContentScale.Fit)
+                Spacer(Modifier.weight(1f))
+                ChoiceRow(listOf(Lang.EN to "English", Lang.HI to "हिंदी"), lang, onLang)
             }
-            ChoiceRow(listOf(Lang.EN to "English", Lang.HI to "हिंदी"), lang, onLang)
+            // which outlet and device this is, on its own line so "No internet" never squeezes into a narrow column
+            Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(reg?.outletName.orEmpty(), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(" · " + reg?.label.orEmpty() + if (offline) " · " + tr(L("No internet", "इंटरनेट नहीं")) else "", style = MaterialTheme.typography.bodyMedium,
+                    color = if (offline) TxColors.Danger else TxColors.Muted, maxLines = 1)
+            }
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val wide = maxWidth > 700.dp

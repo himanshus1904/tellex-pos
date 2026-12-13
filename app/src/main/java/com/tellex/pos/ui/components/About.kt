@@ -40,13 +40,13 @@ fun CopyrightLine(modifier: Modifier = Modifier) {
 fun AboutDialog(reg: Registration?, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(tr(L("About ${Brand.PRODUCT}", "${Brand.PRODUCT} के बारे में")), style = MaterialTheme.typography.titleLarge) },
+        title = { Text(tr(L("About ${Brand.PRODUCT}", "डाइनएक्स के बारे में")), style = MaterialTheme.typography.titleLarge) },
         text = {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Image(painterResource(R.drawable.dinex_logo), Brand.PRODUCT, Modifier.height(48.dp), contentScale = ContentScale.Fit)
                 Text(tr(L("Version ${BuildConfig.VERSION_NAME}", "वर्शन ${BuildConfig.VERSION_NAME}")), style = MaterialTheme.typography.titleMedium)
                 if (reg != null) Text(
-                    listOf(reg.businessName, reg.outletName, reg.label).filter { it.isNotBlank() }.joinToString(" · "),
+                    listOf(reg.businessName, reg.outletName, reg.label).filter { it.isNotBlank() }.distinct().joinToString(" · "),
                     style = MaterialTheme.typography.bodyMedium, color = TxColors.Muted, textAlign = TextAlign.Center,
                 )
                 Text(Brand.copyright(), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = TxColors.Muted, textAlign = TextAlign.Center)

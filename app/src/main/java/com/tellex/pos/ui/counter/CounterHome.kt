@@ -76,7 +76,8 @@ import com.tellex.pos.ui.AppEvents
 import com.tellex.pos.ui.BaseViewModel
 import com.tellex.pos.ui.Routes
 import com.tellex.pos.ui.T
-import com.tellex.pos.ui.components.BarAction
+import com.tellex.pos.ui.components.BarActions
+import com.tellex.pos.ui.components.BarItem
 import com.tellex.pos.ui.components.BigButton
 import com.tellex.pos.ui.components.BtnKind
 import com.tellex.pos.ui.components.EmptyState
@@ -180,14 +181,16 @@ fun CounterHome(nav: NavHostController, waiter: Boolean = false, onLang: (() -> 
 
     Column(Modifier.fillMaxSize()) {
         TxTopBar(reg?.outletName ?: tr(T.appName), subtitle = listOfNotNull(user?.name, reg?.label).joinToString(" · ")) {
-            if (!waiter && queue.isNotEmpty()) BarAction(tr(L("${queue.size} to send", "${queue.size} भेजने हैं")), Icons.Filled.CloudUpload) { showQueue = true }
-            if (!waiter && ent?.addons?.contains("ONLINE") == true) BarAction(tr(L("Online", "ऑनलाइन")), Icons.Filled.DeliveryDining) { nav.navigate(Routes.ONLINE) }
-            if (!waiter) BarAction(tr(L("Bills", "बिल")), Icons.AutoMirrored.Filled.ReceiptLong) { nav.navigate(Routes.BILLS) }
-            if (!waiter && vm.can(Perm.EXPENSES)) BarAction(tr(L("Expense", "खर्च")), Icons.Filled.Payments) { vm.loadHeads(); showExpense = true }
-            if (!waiter && vm.can(Perm.MANAGE_DAY)) BarAction(tr(L("Day", "दिन")), Icons.Filled.EventAvailable) { nav.navigate(Routes.DAY) }
-            if (!waiter && (vm.can(Perm.VIEW_REPORTS) || vm.can(Perm.BILL_AND_PAY) || vm.can(Perm.MANAGE_DAY)))
-                BarAction(tr(L("Sales", "बिक्री")), Icons.Filled.BarChart) { nav.navigate(Routes.INSIGHTS) }
-            BarAction(tr(L("Sign out", "साइन आउट")), Icons.AutoMirrored.Filled.Logout) { vm.signOut() }
+            BarActions(listOfNotNull(
+                if (!waiter && queue.isNotEmpty()) BarItem(tr(L("${queue.size} to send", "${queue.size} भेजने हैं")), Icons.Filled.CloudUpload) { showQueue = true } else null,
+                if (!waiter && ent?.addons?.contains("ONLINE") == true) BarItem(tr(L("Online", "ऑनलाइन")), Icons.Filled.DeliveryDining) { nav.navigate(Routes.ONLINE) } else null,
+                if (!waiter) BarItem(tr(L("Bills", "बिल")), Icons.AutoMirrored.Filled.ReceiptLong) { nav.navigate(Routes.BILLS) } else null,
+                if (!waiter && vm.can(Perm.EXPENSES)) BarItem(tr(L("Expense", "खर्च")), Icons.Filled.Payments) { vm.loadHeads(); showExpense = true } else null,
+                if (!waiter && vm.can(Perm.MANAGE_DAY)) BarItem(tr(L("Day", "दिन")), Icons.Filled.EventAvailable) { nav.navigate(Routes.DAY) } else null,
+                if (!waiter && (vm.can(Perm.VIEW_REPORTS) || vm.can(Perm.BILL_AND_PAY) || vm.can(Perm.MANAGE_DAY)))
+                    BarItem(tr(L("Sales", "बिक्री")), Icons.Filled.BarChart) { nav.navigate(Routes.INSIGHTS) } else null,
+                BarItem(tr(L("Sign out", "साइन आउट")), Icons.AutoMirrored.Filled.Logout) { vm.signOut() },
+            ))
         }
         Row(Modifier.fillMaxWidth().background(if (offline) TxColors.DangerSoft else TxColors.PaySoft).padding(horizontal = 16.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -198,11 +201,13 @@ fun CounterHome(nav: NavHostController, waiter: Boolean = false, onLang: (() -> 
                 color = if (offline) TxColors.Danger else TxColors.Pay, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f),
             )
             if (floor != null && !floor!!.dayOpen && !waiter) StatusPill(tr(L("Day not started", "दिन शुरू नहीं हुआ")), TxColors.Running, TxColors.RunningSoft)
-            TextButton({ showAbout = true }) { Text(tr(L("About ${com.tellex.pos.core.Brand.PRODUCT}", "${com.tellex.pos.core.Brand.PRODUCT} के बारे में")), color = TxColors.Muted) }
+            TextButton({ showAbout = true }) { Text(tr(L("About ${com.tellex.pos.core.Brand.PRODUCT}", "डाइनएक्स के बारे में")), color = TxColors.Muted) }
         }
         if (!waiter) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (canBill) BigButton(tr(L("Quick bill", "क्विक बिल")), { nav.navigate(Routes.order("EXPRESS")) }, Modifier.weight(1f), icon = Icons.Filled.Bolt, height = 52.dp)
-            BigButton(tr(L("Takeaway", "टेकअवे")), { nav.navigate(Routes.order("TAKEAWAY")) }, Modifier.weight(1f), kind = BtnKind.BRAND, icon = Icons.Filled.ShoppingBag, height = 52.dp)
+            // on a phone the three buttons share the width, so they go without icons rather than break a word in two
+            val phone = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600
+            if (canBill) BigButton(tr(L("Quick bill", "क्विक बिल")), { nav.navigate(Routes.order("EXPRESS")) }, Modifier.weight(1f), icon = Icons.Filled.Bolt.takeUnless { phone }, height = 52.dp)
+            BigButton(tr(L("Takeaway", "टेकअवे")), { nav.navigate(Routes.order("TAKEAWAY")) }, Modifier.weight(1f), kind = BtnKind.BRAND, icon = Icons.Filled.ShoppingBag.takeUnless { phone }, height = 52.dp)
             BigButton(tr(L("Delivery", "डिलीवरी")), { nav.navigate(Routes.order("DELIVERY")) }, Modifier.weight(1f), kind = BtnKind.NEUTRAL, height = 52.dp)
         }
         val f = floor

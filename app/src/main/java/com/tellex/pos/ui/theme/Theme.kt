@@ -116,8 +116,9 @@ private fun scheme(b: BrandColors) = lightColorScheme(
     onPrimaryContainer = b.primaryDark,
     secondary = TxColors.Pay,
     onSecondary = Color.White,
-    secondaryContainer = TxColors.PaySoft,
-    onSecondaryContainer = TxColors.Pay,
+    // selected chips and tabs (Material's secondary container) follow the restaurant's colour, like the website's selected chips
+    secondaryContainer = b.primarySoft,
+    onSecondaryContainer = b.primaryText,
     tertiary = TxColors.Info,
     onTertiary = Color.White,
     tertiaryContainer = TxColors.InfoSoft,
