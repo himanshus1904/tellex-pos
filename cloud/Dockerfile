@@ -6,12 +6,11 @@ FROM gradle:8.11.1-jdk17 AS build
 WORKDIR /src
 COPY settings.gradle.kts build.gradle.kts gradle.properties ./
 COPY gradle/libs.versions.toml gradle/libs.versions.toml
-# the server compiles the app's shared rules (core, integrations, recon, cloudproto) and copies shared web assets
+# the server compiles the app's shared rules (core, integrations, recon, cloudproto)
 COPY app/src/main/java/com/tellex/pos/core app/src/main/java/com/tellex/pos/core
 COPY app/src/main/java/com/tellex/pos/integrations app/src/main/java/com/tellex/pos/integrations
 COPY app/src/main/java/com/tellex/pos/recon app/src/main/java/com/tellex/pos/recon
 COPY app/src/main/java/com/tellex/pos/cloudproto app/src/main/java/com/tellex/pos/cloudproto
-COPY app/src/main/assets/web app/src/main/assets/web
 COPY cloud cloud
 ENV TELLEX_CLOUD_ONLY=1
 RUN --mount=type=cache,target=/home/gradle/.gradle/caches gradle --no-daemon -q :cloud:installDist

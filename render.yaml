@@ -32,7 +32,6 @@ services:
         - app/src/main/java/com/tellex/pos/integrations/**
         - app/src/main/java/com/tellex/pos/recon/**
         - app/src/main/java/com/tellex/pos/cloudproto/**
-        - app/src/main/assets/web/**
         - gradle/**
         - settings.gradle.kts
         - build.gradle.kts
