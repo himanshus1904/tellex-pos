@@ -50,6 +50,8 @@ import java.util.UUID
     val lastNo: Long,
     val offlineLimitHours: Int = 72,
     val entitlement: Entitlement,
+    /** The restaurant's colour set, kept so a counter that starts without internet still shows it; null = the DineX default. */
+    val theme: ThemeTokens? = null,
 )
 
 /**

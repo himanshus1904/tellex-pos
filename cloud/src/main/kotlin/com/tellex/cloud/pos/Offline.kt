@@ -88,9 +88,10 @@ class OfflineBills(private val db: Db, private val screens: Screens, private val
                 json.encodeToString(ListSerializer(OfflineStaff.serializer()), staff), json.encodeToString(ListSerializer(StationPrinter.serializer()), printers),
                 json.encodeToString(ListSerializer(KitchenRoute.serializer()), kitchens), day?.id.toString(), fy, lastNo.toString(),
                 hello.offlineLimitHours.toString(), hello.entitlement.usable.toString(), hello.entitlement.planExpires.orEmpty(),
+                hello.theme?.let { json.encodeToString(com.tellex.pos.cloudproto.ThemeTokens.serializer(), it) }.orEmpty(),
             ).joinToString("\u0001")
             CounterPack(Secrets.sha256(fingerprint).take(24), System.currentTimeMillis(), profile, cfg.rules, menu, areas, tables, staff, printers, kitchens, day,
-                dev.label, fy, lastNo, hello.offlineLimitHours, hello.entitlement)
+                dev.label, fy, lastNo, hello.offlineLimitHours, hello.entitlement, hello.theme)
         }
     }
 

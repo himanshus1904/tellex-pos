@@ -184,6 +184,13 @@ class CloudTest {
         assertTrue(html, html.contains("&lt;script&gt;") && !html.contains("<script>alert"))
         assertTrue(html.contains("₹525.00"))
         assertTrue(page.headers["Content-Security-Policy"]!!.contains("default-src 'none'"))
+        // the page links the restaurant's colour as a stylesheet of its own address (its CSP allows no inline styles): the DineX default first
+        assertTrue(html, html.contains("""href="/b/$id/theme.css""""))
+        assertTrue(client.get("/b/$id/theme.css").bodyAsText().contains("--brand:" + Theme.default.tokens.primary))
+        runBlocking { app.db.tx(Scope.SYSTEM) { update("UPDATE businesses SET theme_primary = '#0A7D3E' WHERE id = (SELECT business_id FROM outlets WHERE id = ?)", UUID.fromString(s.outlet)) } }
+        val green = client.get("/b/$id/theme.css").bodyAsText()
+        assertTrue(green, green.contains("--brand:#0A7D3E;--on-brand:#FFFFFF"))
+        assertEquals("a short code reaches the same colour", green, client.get("/b/${BillLinks.code(UUID.fromString(id))}/theme.css").bodyAsText())
         // the short code in SMS links opens the same page
         val code = BillLinks.code(UUID.fromString(id))
         assertEquals(html, client.get("/b/$code").bodyAsText())

@@ -74,11 +74,12 @@ suspend fun ApplicationCall.handle(block: suspend () -> Any) {
     }
 }
 
-fun ApplicationCall.securityHeaders() {
+/** [cache] replaces the default no-store for the few public files that may be cached (the bill page's stylesheets). */
+fun ApplicationCall.securityHeaders(cache: String = "no-store") {
     response.header("X-Content-Type-Options", "nosniff")
     response.header("Referrer-Policy", "no-referrer")
     response.header("X-Frame-Options", "DENY")
-    response.header("Cache-Control", "no-store")
+    response.header("Cache-Control", cache)
     response.header("Strict-Transport-Security", "max-age=31536000")
 }
 

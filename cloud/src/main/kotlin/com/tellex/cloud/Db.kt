@@ -175,7 +175,7 @@ class Db(cfg: CloudConfig) {
         }
     }
 
-    private val names = mapOf(1 to "init", 2 to "orders", 3 to "online", 4 to "recon", 5 to "dashboard", 6 to "ai", 7 to "tenancy", 8 to "pos", 9 to "backoffice", 10 to "print", 11 to "rewire", 12 to "online_pos", 13 to "messaging", 14 to "payouts", 15 to "drop_sync", 16 to "hardening", 17 to "live_tickets")
+    private val names = mapOf(1 to "init", 2 to "orders", 3 to "online", 4 to "recon", 5 to "dashboard", 6 to "ai", 7 to "tenancy", 8 to "pos", 9 to "backoffice", 10 to "print", 11 to "rewire", 12 to "online_pos", 13 to "messaging", 14 to "payouts", 15 to "drop_sync", 16 to "hardening", 17 to "live_tickets", 18 to "theme")
 
     /** Runs [block] in one transaction with the row-level-security context of [scope]. */
     suspend fun <T> tx(scope: Scope, block: Tx.() -> T): T = withContext(Dispatchers.IO) {

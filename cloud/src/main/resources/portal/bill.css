@@ -1,13 +1,21 @@
-body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #0F172A; background: #F4F6FB; }
-main { max-width: 480px; margin: 0 auto; padding: 20px 16px 40px; background: #fff; min-height: 100vh; }
-h1 { font-size: 20px; margin: 0 0 4px; text-align: center; }
-.m { color: #5B6475; margin: 2px 0; text-align: center; font-size: 14px; } .c { text-align: center; } .small { font-size: 12px; margin-top: 20px; }
-.void { background: #FDECEC; color: #C2262E; font-weight: 700; padding: 8px; border-radius: 8px; text-align: center; }
+/* Neutrals and status colours are fixed. The brand variables are the DineX default until /b/<code>/theme.css (loaded
+   after this file) sets the restaurant's own colour. */
+:root {
+  --ink: #0F172A; --muted: #5B6475; --page: #F4F6FB; --paper: #FFFFFF; --line: #E3E8F0;
+  --void-bg: #FDECEC; --void: #C2262E; --ok-bg: #E7F6EC; --ok: #147A3A; --warn-bg: #FEF3E2; --warn: #B45309;
+  --brand: #8852FB; --on-brand: #FFFFFF; --brand-text: #8047F0; --brand-soft: #F0EEFF;
+}
+body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--page); }
+main { max-width: 480px; margin: 0 auto; padding: 20px 16px 40px; background: var(--paper); min-height: 100vh; border-top: 6px solid var(--brand); box-sizing: border-box; }
+h1 { font-size: 20px; margin: 0 0 4px; text-align: center; color: var(--brand-text); }
+.m { color: var(--muted); margin: 2px 0; text-align: center; font-size: 14px; } .c { text-align: center; } .small { font-size: 12px; margin-top: 20px; }
+.void { background: var(--void-bg); color: var(--void); font-weight: 700; padding: 8px; border-radius: 8px; text-align: center; }
 table { width: 100%; border-collapse: collapse; margin-top: 12px; }
-th, td { padding: 6px 4px; border-bottom: 1px solid #E3E8F0; text-align: left; vertical-align: top; }
+th, td { padding: 6px 4px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+th { background: var(--brand-soft); }
 td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-small { color: #5B6475; }
-table.t td { border: 0; padding: 3px 4px; } tr.s td { font-weight: 800; font-size: 18px; border-top: 2px solid #0F172A; padding-top: 8px; }
-.paid { background: #E7F6EC; color: #147A3A; font-weight: 700; padding: 6px; border-radius: 8px; text-align: center; }
-.unpaid { background: #FEF3E2; color: #B45309; font-weight: 700; padding: 6px; border-radius: 8px; text-align: center; }
-a.pay { display: inline-block; margin-top: 14px; background: #147A3A; color: #fff; text-decoration: none; font-weight: 700; padding: 12px 22px; border-radius: 10px; }
+small { color: var(--muted); }
+table.t td { border: 0; padding: 3px 4px; } tr.s td { font-weight: 800; font-size: 18px; border-top: 2px solid var(--ink); padding-top: 8px; }
+.paid { background: var(--ok-bg); color: var(--ok); font-weight: 700; padding: 6px; border-radius: 8px; text-align: center; }
+.unpaid { background: var(--warn-bg); color: var(--warn); font-weight: 700; padding: 6px; border-radius: 8px; text-align: center; }
+a.pay { display: inline-block; margin-top: 14px; background: var(--brand); color: var(--on-brand); text-decoration: none; font-weight: 700; padding: 12px 22px; border-radius: 10px; }

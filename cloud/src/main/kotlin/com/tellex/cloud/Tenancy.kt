@@ -1,5 +1,9 @@
 package com.tellex.cloud
 
+import com.tellex.cloud.pos.notify
+import com.tellex.pos.cloudproto.ThemeDto
+import com.tellex.pos.cloudproto.ThemeReq
+import com.tellex.pos.cloudproto.ThemeTokens
 import com.tellex.pos.core.TimeUtil
 import com.tellex.pos.core.Validators
 import kotlinx.serialization.Serializable
@@ -8,7 +12,9 @@ import java.util.UUID
 
 // ---------------------------------------------------------------- website DTOs (businesses, outlets, profile, settings)
 
-@Serializable class BusinessDto(val id: String, val name: String, val role: String, val status: String, val city: String = "", val outlets: List<OutletSummary> = emptyList())
+/** [theme] is the restaurant's colour set, or null for the DineX default (every screen already carries the default). */
+@Serializable class BusinessDto(val id: String, val name: String, val role: String, val status: String, val city: String = "", val outlets: List<OutletSummary> = emptyList(),
+    val theme: ThemeTokens? = null)
 @Serializable class OutletSummary(val id: String, val name: String, val status: String, val plan: String, val planExpires: String?, val addons: List<String>,
     val usable: Boolean, val reason: String = "", val setupDone: Boolean = false, val role: String = "")
 @Serializable class SignupReq(val businessName: String, val outletName: String = "", val city: String = "", val ownerName: String = "")
@@ -123,8 +129,8 @@ class Tenancy(private val db: Db, private val cfg: CloudConfig) {
     // ---------------------------------------------------------------- my businesses
 
     suspend fun mine(me: Me): List<BusinessDto> = db.tx(me.webScope) {
-        val bs = query("""SELECT b.id, b.name, b.status, b.city, m.role, m.all_outlets FROM business_members m JOIN businesses b ON b.id = m.business_id
-                          WHERE m.account_id = ? ORDER BY b.name""", me.id) { r -> listOf(r.uuid("id")!!, r.getString("name"), r.getString("status"), r.getString("city"), r.getString("role"), r.getBoolean("all_outlets")) }
+        val bs = query("""SELECT b.id, b.name, b.status, b.city, m.role, m.all_outlets, b.theme_primary FROM business_members m JOIN businesses b ON b.id = m.business_id
+                          WHERE m.account_id = ? ORDER BY b.name""", me.id) { r -> listOf(r.uuid("id")!!, r.getString("name"), r.getString("status"), r.getString("city"), r.getString("role"), r.getBoolean("all_outlets"), r.getString("theme_primary")) }
         bs.map { row ->
             val bid = row[0] as UUID; val all = row[5] as Boolean
             val outlets = query("""SELECT id, name, status, plan, plan_expires, addons, setup_done FROM outlets WHERE business_id = ?
@@ -135,7 +141,7 @@ class Tenancy(private val db: Db, private val cfg: CloudConfig) {
                 OutletSummary(o[0].toString(), o[1] as String, o[2] as String, o[3] as String, o[4] as String?, (o[5] as String).split(',').map(String::trim).filter(String::isNotEmpty),
                     st.usable, st.reason.orEmpty(), o[6] as Boolean, row[4] as String)
             }
-            BusinessDto(bid.toString(), row[1] as String, row[4] as String, row[2] as String, row[3] as String, outlets)
+            BusinessDto(bid.toString(), row[1] as String, row[4] as String, row[2] as String, row[3] as String, outlets, Theme.tokensFor(row[6] as String?))
         }
     }
 
@@ -329,6 +335,32 @@ class Tenancy(private val db: Db, private val cfg: CloudConfig) {
         auditAs(Actor(accountId = me.id, businessId = business, ip = ip), "MEMBER_REMOVE", Phone.mask(phone))
         with(LiveHub) { cutOffAccount(acc) }
         Unit
+    }
+
+    // ---------------------------------------------------------------- the restaurant's colour (owner picks; the server derives the shades)
+
+    private fun Tx.themeOf(business: UUID): ThemeDto =
+        one("SELECT theme_primary, theme_updated_at FROM businesses WHERE id = ?", business) { Theme.dto(it.getString(1), it.millis("theme_updated_at")) }
+            ?: throw notFound("Business not found.")
+
+    /** The colour settings: any member may look (the screens use it), only the owner changes it. */
+    suspend fun theme(me: Me, business: UUID): ThemeDto = db.tx(me.webScope) { requireBusiness(me, business); themeOf(business) }
+
+    /** What a colour would look like, without saving it (the Colours screen asks as the owner moves the picker). */
+    suspend fun themePreview(me: Me, business: UUID, r: ThemeReq): ThemeDto = db.tx(me.webScope) {
+        requireBusiness(me, business, "OWNER")
+        Theme.dto(Theme.valid(r.primary) ?: throw bad("Choose a colour like #8B55FF."), null)
+    }
+
+    /** Saves the owner's colour ([r] null = back to the DineX default), audits it and tells every screen of every outlet. */
+    suspend fun setTheme(me: Me, business: UUID, r: ThemeReq?, ip: String): ThemeDto = db.tx(me.webScope) {
+        requireBusiness(me, business, "OWNER")
+        val pick = r?.let { Theme.valid(it.primary) ?: throw bad("Choose a colour like #8B55FF.") }
+        update("UPDATE businesses SET theme_primary = ?, theme_updated_at = now() WHERE id = ?", pick, business)
+        auditAs(Actor(accountId = me.id, businessId = business, ip = ip), if (pick == null) "THEME_RESET" else "THEME_SET", pick ?: "default")
+        // Live.publish is per outlet, so every outlet of the business is told
+        query("SELECT id FROM outlets WHERE business_id = ?", business) { it.uuid("id")!! }.forEach { notify(it, "theme") }
+        themeOf(business)
     }
 
     // ---------------------------------------------------------------- Tellex super admin

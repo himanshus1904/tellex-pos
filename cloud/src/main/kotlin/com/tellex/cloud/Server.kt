@@ -181,6 +181,10 @@ fun Application.tellex(app: CloudApp) {
         get("/v1/businesses/{id}/members") { call.limited { app.tenancy.members(app.auth.me(call), call.uuidParam("id")).toJson() } }
         post("/v1/businesses/{id}/members") { call.limited { app.tenancy.saveMember(app.auth.me(call), call.uuidParam("id"), call.receiveJson(4096), call.ip(app.trustProxy)) } }
         delete("/v1/businesses/{id}/members/{phone}") { call.limited { app.tenancy.removeMember(app.auth.me(call), call.uuidParam("id"), call.parameters["phone"].orEmpty(), call.ip(app.trustProxy)) } }
+        get("/v1/businesses/{id}/theme") { call.limited { app.tenancy.theme(app.auth.me(call), call.uuidParam("id")).toJson() } }
+        put("/v1/businesses/{id}/theme") { call.limited { app.tenancy.setTheme(app.auth.me(call), call.uuidParam("id"), call.receiveJson<com.tellex.pos.cloudproto.ThemeReq>(256), call.ip(app.trustProxy)).toJson() } }
+        delete("/v1/businesses/{id}/theme") { call.limited { app.tenancy.setTheme(app.auth.me(call), call.uuidParam("id"), null, call.ip(app.trustProxy)).toJson() } }
+        post("/v1/businesses/{id}/theme/preview") { call.limited { app.tenancy.themePreview(app.auth.me(call), call.uuidParam("id"), call.receiveJson(256)).toJson() } }
         get("/v1/businesses/{id}/staff") { call.limited { app.devices.staffForWeb(app.auth.me(call), call.uuidParam("id")).toJson() } }
         post("/v1/businesses/{id}/staff") { call.limited { "{\"id\":\"${app.devices.saveStaff(app.auth.me(call), call.uuidParam("id"), call.receiveJson(4096), call.ip(app.trustProxy))}\"}" } }
         get("/v1/outlets/{id}/profile") { call.limited { app.tenancy.profile(app.auth.me(call), call.uuidParam("id")).toJson() } }
@@ -264,11 +268,16 @@ fun Application.tellex(app: CloudApp) {
             else call.respondText(page, ContentType.Text.Html)
         }
 
+        get("/b/{uuid}/theme.css") {
+            call.securityHeaders(cache = "public, max-age=300")
+            val css = runCatching { app.billPage.themeCss(call.parameters["uuid"].orEmpty()) }.getOrElse { Theme.css(Theme.default.tokens) }
+            call.respondText(css, ContentType.Text.CSS)
+        }
+
         // ---- the API's own address: the bill page's stylesheet, and a plain answer for anything else
         get("/bill.css") {
             val bytes = Server::class.java.getResource("/portal/bill.css")!!.readBytes()
-            call.securityHeaders()
-            call.response.header("Cache-Control", "public, max-age=3600")
+            call.securityHeaders(cache = "public, max-age=3600")
             call.respondBytes(bytes, ContentType.Text.CSS)
         }
         get("/") { call.respondText("Tellex API", ContentType.Text.Plain) }

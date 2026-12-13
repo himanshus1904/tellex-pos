@@ -173,14 +173,15 @@ class Devices(private val db: Db, private val cfg: CloudConfig, private val tena
 
     suspend fun hello(dev: Dev, staff: StaffCtx?): DeviceHelloV2 = db.tx(dev.scope) {
         val st = with(tenancy) { outletState(dev.outletId) }
-        val o = one("SELECT o.plan, o.plan_expires, o.addons, o.status, b.name AS bname FROM outlets o JOIN businesses b ON b.id = o.business_id WHERE o.id = ?", dev.outletId) {
-            listOf(it.getString("plan"), it.getDate("plan_expires")?.toString(), it.getString("addons"), it.getString("status"), it.getString("bname"))
+        val o = one("SELECT o.plan, o.plan_expires, o.addons, o.status, b.name AS bname, b.theme_primary FROM outlets o JOIN businesses b ON b.id = o.business_id WHERE o.id = ?", dev.outletId) {
+            listOf(it.getString("plan"), it.getDate("plan_expires")?.toString(), it.getString("addons"), it.getString("status"), it.getString("bname"), it.getString("theme_primary"))
         }!!
         val s = with(tenancy) { readSettings(dev.outletId) }
         val ent = Entitlement(st.usable, st.reason.orEmpty(), o[3] as String, o[0] as String, o[1] as String?, (o[2] as String).split(',').map(String::trim).filter(String::isNotEmpty))
         DeviceHelloV2(dev.id.toString(), dev.kind, dev.label, dev.name, dev.outletId.toString(), st.name, dev.businessId.toString(), o[4] as String, ent,
             System.currentTimeMillis(), cfg.publicUrl, st.zone, s.idleLockMinutes, s.offlineLimitHours,
-            staff?.let { StaffBrief(it.staffId.toString(), it.name, it.role.name) }, staff?.let { c -> Perm.entries.filter { c.has(it) }.map { it.name } }.orEmpty())
+            staff?.let { StaffBrief(it.staffId.toString(), it.name, it.role.name) }, staff?.let { c -> Perm.entries.filter { c.has(it) }.map { it.name } }.orEmpty(),
+            Theme.tokensFor(o[5] as String?))
     }
 
     /** A counter's count of offline bills not uploaded yet (shown in the website and when closing the day). */

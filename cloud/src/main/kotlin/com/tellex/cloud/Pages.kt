@@ -31,11 +31,22 @@ class BillPage(private val db: Db) {
             val outlet = one("SELECT outlet_id FROM bills WHERE id = ?", id) { it.uuid("outlet_id") } ?: return@tx null
             val p = with(com.tellex.cloud.pos.Docs) { profile(outlet) }
             val pays = query("SELECT mode, SUM(amount) FROM payments WHERE bill_id = ? GROUP BY mode ORDER BY mode", id) { it.getString(1) to it.getLong(2) }
-            one("SELECT * FROM bills WHERE id = ?", id) { b -> page(p, b, pays) }
+            one("SELECT * FROM bills WHERE id = ?", id) { b -> page(id, p, b, pays) }
         }
     }
 
-    private fun page(p: com.tellex.cloud.pos.Docs.Profile, b: java.sql.ResultSet, pays: List<Pair<String, Long>>): String {
+    /**
+     * The restaurant's colour for the bill page, as a stylesheet (the page's CSP allows only styles from its own address, so
+     * the colour cannot be written into the page). Any code, known or not, gets a stylesheet, so this cannot be used to
+     * find out whether a bill exists.
+     */
+    suspend fun themeCss(code: String): String {
+        val id = BillLinks.parse(code)
+        val stored = id?.let { db.tx(Scope.SYSTEM) { one("SELECT b.theme_primary FROM bills x JOIN outlets o ON o.id = x.outlet_id JOIN businesses b ON b.id = o.business_id WHERE x.id = ?", id) { r -> r.getString(1) } } }
+        return Theme.css(Theme.tokensFor(stored) ?: Theme.default.tokens)
+    }
+
+    private fun page(billId: java.util.UUID, p: com.tellex.cloud.pos.Docs.Profile, b: java.sql.ResultSet, pays: List<Pair<String, Long>>): String {
         val items = json.decodeFromString(ListSerializer(BillLine.serializer()), b.getString("items"))
         val charges = json.decodeFromString(ListSerializer(ChargeLine.serializer()), b.getString("charge_lines"))
         val taxes = json.decodeFromString(ListSerializer(TaxRowDto.serializer()), b.getString("tax_rows"))
@@ -44,7 +55,7 @@ class BillPage(private val db: Db) {
         val label = b.getString("bill_label")
         val sb = StringBuilder()
         sb.append("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"robots\" content=\"noindex\">")
-        sb.append("<title>Bill ${esc(label)}</title><link rel=\"stylesheet\" href=\"/bill.css\"></head><body><main>")
+        sb.append("<title>Bill ${esc(label)}</title><link rel=\"stylesheet\" href=\"/bill.css\"><link rel=\"stylesheet\" href=\"/b/$billId/theme.css\"></head><body><main>")
         sb.append("<h1>${esc(p.name)}</h1>")
         if (p.address.isNotBlank()) sb.append("<p class=\"m\">${esc(p.address)}</p>")
         if (p.phone.isNotBlank()) sb.append("<p class=\"m\">Phone ${esc(p.phone)}</p>")

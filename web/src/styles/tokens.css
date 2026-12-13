@@ -8,7 +8,7 @@
     /* brand family (server field -> variable): primary -> --brand, onPrimary -> --on-brand, primaryText -> --brand-text,
        primaryDark -> --brand-dark, onPrimaryDark -> --on-brand-dark, primarySoft -> --brand-soft, primaryMid -> --brand-mid,
        primaryBright -> --brand-bright */
-    --brand: #8852FB; --on-brand: #FFFFFF; --brand-text: #834CF5;
+    --brand: #8852FB; --on-brand: #FFFFFF; --brand-text: #8047F0;
     --brand-dark: #331767; --on-brand-dark: #FFFFFF;
     --brand-soft: #F0EEFF; --brand-mid: #773CE6; --brand-bright: #9976FD;
 

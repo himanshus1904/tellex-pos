@@ -29,7 +29,9 @@ object DeviceKinds {
 /** What a registered device needs on start and on every reconnect. [server] is the address to use from now on (domain moves). */
 @Serializable class DeviceHelloV2(val deviceId: String, val kind: String, val label: String, val name: String, val outletId: String, val outletName: String,
     val businessId: String, val businessName: String, val entitlement: Entitlement, val serverTime: Long, val server: String = "", val timezone: String = "Asia/Kolkata",
-    val idleLockMinutes: Int = 10, val offlineLimitHours: Int = 72, val staff: StaffBrief? = null, val perms: List<String> = emptyList())
+    val idleLockMinutes: Int = 10, val offlineLimitHours: Int = 72, val staff: StaffBrief? = null, val perms: List<String> = emptyList(),
+    /** The restaurant's colour set; null = the DineX default. */
+    val theme: ThemeTokens? = null)
 
 @Serializable class StaffBrief(val id: String, val name: String, val role: String)
 @Serializable class StaffLoginReq(val staffId: String, val pin: String)
