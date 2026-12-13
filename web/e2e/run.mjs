@@ -45,7 +45,7 @@ if (!external) {
   await waitUp('http://localhost:8080/healthz', 90000, 'the test server (see e2e/server.log)')
   const vlog = fs.openSync(path.join(here, 'web.log'), 'w')
   // like the no-domain test server: API calls go through the website's own address, live updates straight to the API with a one-use pass
-  children.push(spawn('npx', ['vite', '--port', '5173', '--strictPort'], { cwd: web, stdio: ['ignore', vlog, vlog], env: { ...process.env, VITE_LIVE_URL: 'http://localhost:8080' } }))
+  children.push(spawn('npx', ['vite', '--port', '5173', '--strictPort', '--bypass-lock'], { cwd: web, stdio: ['ignore', vlog, vlog], env: { ...process.env, VITE_LIVE_URL: 'http://localhost:8080' } }))
   await waitUp('http://localhost:5173/', 60000, 'the website (see e2e/web.log)')
 }
 
