@@ -14,7 +14,7 @@ export const sections = [
 // tags: who uses it / what it needs. layout: wide (one big screen), two (two screens), phone (phones, optionally with a wide screen)
 export const features = [
   // ---- 1 Taking orders
-  { id: 'counter', section: 'orders', title: 'The counter order screen', hi: 'काउंटर पर तेज़ ऑर्डर', tags: ['Counter', 'Phone'], layout: 'wide', shots: ['pos-order'],
+  { id: 'counter', section: 'orders', title: 'The counter order screen', hi: 'काउंटर पर तेज़ ऑर्डर', tags: ['Counter', 'Phone'], layout: 'two', shots: ['pos-order', 'pos-sizes'],
     lead: 'Tap an item, tap again for a second portion, send it to the kitchen. Built for a busy counter, on the Android app or in any browser.',
     steps: ['Pick a table, or start a takeaway or delivery order.', 'Tap items. Sizes, add-ons and a note for the kitchen are one tap away.', 'Send the KOT: it appears on the kitchen screen and prints in the kitchen right away.'],
     note: 'The browser counter covers the everyday flow. Quick bill, table moves and offline billing are on the Android app.' },
@@ -54,20 +54,20 @@ export const features = [
     steps: ['Add a printer: network, or one connected to a Windows computer running the DineX print helper.', 'Choose which kitchen prints which category.', 'Send a test page. Failed prints appear in a list, with a Retry button.'] },
 
   // ---- 4 Online
-  { id: 'online', title: 'Zomato and Swiggy on your counter', hi: 'ज़ोमैटो और स्विगी ऑर्डर काउंटर पर', section: 'online', tags: ['Add-on', 'Counter', 'Owner'], layout: 'two', shots: ['online', 'online-order'],
+  { id: 'online', title: 'Zomato and Swiggy on your counter', hi: 'ज़ोमैटो और स्विगी ऑर्डर काउंटर पर', section: 'online', tags: ['Add-on', 'Counter', 'Owner'], layout: 'two', shots: ['online-order', 'online-connection'],
     lead: 'Online orders ring on every counter and print the KOT. Accept, reject or mark ready from the counter or the website.',
     steps: ['Connect through your integrator: orders arrive live.', 'Accept with a preparation time, or reject. Auto-accept is optional.', 'Pause Zomato or Swiggy for a while with one switch.'],
     note: 'Online orders is an add-on. DineX connects through an aggregator integrator (a standard format or UrbanPiper), not directly to Zomato or Swiggy.' },
   { id: 'onlinemenu', title: 'One menu for every channel', hi: 'हर चैनल के लिए एक मेन्यू', section: 'online', tags: ['Add-on', 'Owner'], layout: 'wide', shots: ['online-menu'],
     lead: 'Set different prices for dine-in, takeaway, delivery, Swiggy and Zomato. Switch an item off once and it is off everywhere.',
     steps: ['Give each item its channel prices.', 'Push the menu to the platform through the integrator.', 'Mark an item "out of stock": counter and platforms agree.'] },
-  { id: 'payouts', title: 'Check your platform payouts', hi: 'प्लेटफ़ॉर्म पेआउट की जाँच', section: 'online', tags: ['Add-on', 'Owner', 'Accountant'], layout: 'wide', shots: ['payouts'],
+  { id: 'payouts', title: 'Check your platform payouts', hi: 'प्लेटफ़ॉर्म पेआउट की जाँच', section: 'online', tags: ['Add-on', 'Owner', 'Accountant'], layout: 'two', shots: ['payouts-rate', 'payouts-file'],
     lead: 'Upload the payout file from Zomato or Swiggy. DineX matches it to your orders and shows commissions, deductions and what does not add up.',
     steps: ['Set your rate card and payout cycle once.', 'Upload the platform\'s payout file (CSV or Excel).', 'Review the differences and record the payout received.'],
     note: 'Payout check is an add-on. Very large files take a while.' },
 
   // ---- 5 Menu and floor
-  { id: 'menu', title: 'Your menu, your way', hi: 'आपका मेन्यू', section: 'menu', tags: ['Owner', 'Manager'], layout: 'wide', shots: ['menu'],
+  { id: 'menu', title: 'Your menu, your way', hi: 'आपका मेन्यू', section: 'menu', tags: ['Owner', 'Manager'], layout: 'two', shots: ['menu', 'menu-item'],
     lead: 'Categories, items, five prices per item, veg or non-veg, Hindi names and a stock switch, all in one page.',
     steps: ['Add a category, then its items.', 'Set the dine-in, takeaway, delivery, Swiggy and Zomato prices.', 'Override price or GST for one outlet, or hide an item there.'] },
   { id: 'sizes', title: 'Sizes, add-ons and quick import', hi: 'साइज़, ऐड-ऑन और इम्पोर्ट', section: 'menu', tags: ['Owner', 'Manager'], layout: 'two', shots: ['menu-sizes', 'menu-import'],

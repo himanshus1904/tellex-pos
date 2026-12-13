@@ -65,7 +65,7 @@ else if (cmd === 'status') {
   const s = spawn(path.join(root, 'cloud/build/install/dinex-cloud/bin/dinex-cloud'), [], { env, stdio: ['ignore', slog, slog], detached: true })
   s.unref()
   if (!(await waitUp(`http://localhost:${PORT}/healthz`, 90000))) { console.error('server did not start, see brochure/.run/server.log'); process.exit(2) }
-  const w = spawn('npx', ['vite', '--port', String(WEB), '--strictPort'], { cwd: web, stdio: ['ignore', wlog, wlog], detached: true, env: { ...process.env, DINEX_DEV_API: `http://localhost:${PORT}`, VITE_LIVE_URL: `http://localhost:${PORT}` } })
+  const w = spawn('npx', ['vite', '--port', String(WEB), '--strictPort', '--bypass-lock'], { cwd: web, stdio: ['ignore', wlog, wlog], detached: true, env: { ...process.env, DINEX_DEV_API: `http://localhost:${PORT}`, VITE_LIVE_URL: `http://localhost:${PORT}` } })
   w.unref()
   fs.writeFileSync(pidsFile, JSON.stringify({ server: s.pid, web: w.pid }))
   if (!(await waitUp(`http://localhost:${WEB}/`, 60000))) { console.error('website did not start, see brochure/.run/web.log'); process.exit(2) }
