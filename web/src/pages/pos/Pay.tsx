@@ -30,7 +30,7 @@ function MakeBill({ order, onClose, onBilled }: { order: OrderDto; onClose: () =
   const preview = useLoad(() => api.post<Preview>('/v1/pos/bills/preview', { orderIds: [order.order.id], discount: disc }), [JSON.stringify(disc)])
   const a = useAction()
   const make = () => a.run(async () => {
-    if (discount === 'bad') throw new Invalid('Enter the discount.')
+    if (discount === 'bad') throw new Invalid('Enter the discount.', 'छूट लिखें।')
     if (disc && !reason.trim()) throw new Invalid('Enter a reason for the discount.', 'छूट का कारण लिखें।')
     const r = await withApproval((approval) => api.post<{ id: string }>('/v1/pos/bills', {
       orderIds: [order.order.id], discount: disc, discountReason: reason.trim(), approval, print: true,
@@ -89,7 +89,7 @@ export function PayBill({ billId, onClose, onPaid }: { billId: string; onClose: 
 
   const pay = () => a.run(async () => {
     if (rows.some((r) => !r.amount)) throw new Invalid('Enter every amount.', 'हर राशि लिखें।')
-    if (sum !== total) throw new Invalid(`Payments add up to ${money(sum)}; the bill is ${money(total)}.`)
+    if (sum !== total) throw new Invalid(`Payments add up to ${money(sum)}; the bill is ${money(total)}.`, `भुगतान का जोड़ ${money(sum)} है, बिल ${money(total)} का है।`)
     if (rows.some((r) => (r.mode === 'CREDIT' || r.mode === 'WALLET') && !r.customer)) throw new Invalid('Choose the customer for credit or wallet.', 'उधार या वॉलेट के लिए ग्राहक चुनें।')
     rid.current ??= requestId()
     const id = rid.current

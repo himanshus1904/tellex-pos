@@ -123,10 +123,9 @@ class Devices(private val db: Db, private val cfg: CloudConfig, private val tena
     private fun checkBrowser(call: ApplicationCall) {
         val m = call.request.httpMethod.value
         if (m == "GET" || m == "HEAD") return
-        if (call.request.dxHeader() != "1") throw denied("Blocked for safety. Reload the page.")
-        val origin = call.request.header(HttpHeaders.Origin)?.trimEnd('/')?.lowercase() ?: return
-        val host = call.request.header(HttpHeaders.Host)?.lowercase()
-        if (origin !in cfg.allowedOrigins && origin.substringAfter("://") != host) throw denied("Blocked for safety. Reload the page.")
+        if (call.request.dxHeader() != "1") throw denied(cfg.blockedMessage)
+        val origin = call.request.header(HttpHeaders.Origin) ?: return
+        if (!cfg.isOurWebsite(origin, call.request.header(HttpHeaders.Host))) throw denied(cfg.blockedMessage)
     }
 
     /** The registered device making this call (any kind, not revoked). */

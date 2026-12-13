@@ -8,7 +8,13 @@
 const SKIP = '.report-table, .ai-table, .keep'
 const TITLE = /^(name|item|customer|device|person|staff|restaurant|kitchen|printer|table|bill|order|voucher|head|what|template|event|platform|section|area|cycle|file|business)/i
 
+/** A row that opens something when clicked is reachable and usable from the keyboard too (Tab to it, Enter or Space). */
+function rowsByKeyboard(t: HTMLTableElement) {
+  for (const tr of Array.from(t.rows)) if (tr.classList.contains('click') && !tr.hasAttribute('tabindex')) tr.setAttribute('tabindex', '0')
+}
+
 function prepare(t: HTMLTableElement) {
+  rowsByKeyboard(t)
   if (t.matches(SKIP)) return
   const heads = t.tHead?.rows[0]?.cells
   if (!heads || heads.length < 3) return
@@ -25,7 +31,7 @@ function prepare(t: HTMLTableElement) {
       if (c.tagName === 'TH') c.setAttribute('role', 'columnheader')
       else {
         c.setAttribute('role', 'cell')
-        c.setAttribute('data-label', labels[col] ?? '')
+        c.setAttribute('data-label', (c.colSpan || 1) > 1 ? '' : labels[col] ?? '')
         c.classList.toggle('rt-title', col === title)
       }
       col += c.colSpan || 1
@@ -44,6 +50,10 @@ export function responsiveTables(root: Document = document) {
     el.querySelectorAll('table.table').forEach((x) => todo.add(x as HTMLTableElement))
     if (todo.size && !frame) frame = requestAnimationFrame(run)
   }
+  root.addEventListener('keydown', (e) => {
+    const tr = e.target instanceof HTMLTableRowElement ? e.target : null
+    if (tr && tr.classList.contains('click') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); tr.click() }
+  })
   new MutationObserver((ms) => { for (const m of ms) { m.addedNodes.forEach(queue); if (m.type === 'characterData') queue(m.target) } })
     .observe(root.body, { childList: true, subtree: true, characterData: true })
   queue(root.body)

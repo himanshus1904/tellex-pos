@@ -10,7 +10,7 @@ import { useOutlet } from '../Console'
 
 const int = (t: string, label: string, min: number, max: number) => {
   const n = Number(t.trim())
-  if (!t.trim() || !Number.isInteger(n) || n < min || n > max) throw new Invalid(`${label}: enter a whole number ${min}–${max}.`)
+  if (!t.trim() || !Number.isInteger(n) || n < min || n > max) throw new Invalid(`${label}: enter a whole number ${min}–${max}.`, `${label}: ${min}–${max} के बीच पूरी संख्या लिखें।`)
   return n
 }
 
@@ -77,7 +77,7 @@ function Tables() {
                           <tr key={t.id} class={(ctx.canEdit ? 'click ' : '') + (t.active ? '' : 'off')} onClick={() => ctx.canEdit && setTable({ areaId: a.id, t })}>
                             <td><b>{t.name}</b></td>
                             <td class="right num">{t.capacity}</td>
-                            <td class="num">{t.sortOrder}</td>
+                            <td class="tab">{t.sortOrder}</td>
                             <td class="right" onClick={(e) => e.stopPropagation()}>
                               {!t.active ? <span class="badge bad">Off</span>
                                 : ctx.canEdit && <button class="link danger" onClick={() => void switchOff(t)}>Switch off</button>}
@@ -214,7 +214,7 @@ function Riders() {
               <tbody>
                 {riders.map((r) => (
                   <tr key={r.id} class={(ctx.canEdit ? 'click ' : '') + (r.active ? '' : 'off')} onClick={() => ctx.canEdit && setEdit(r)}>
-                    <td>{r.name}</td><td class="num">{r.phone}</td><td class="right">{!r.active && <span class="badge bad">Off</span>}</td>
+                    <td>{r.name}</td><td class="tab">{r.phone}</td><td class="right">{!r.active && <span class="badge bad">Off</span>}</td>
                   </tr>
                 ))}
               </tbody>

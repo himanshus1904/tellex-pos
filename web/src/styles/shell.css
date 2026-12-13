@@ -21,6 +21,7 @@
   .switcher { position: relative; }
   .switcher > button, .usermenu > button { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line-strong); background: var(--surface); border-radius: var(--r); padding: 6px 10px; font-weight: 600; min-height: 36px; max-width: 100%; }
   .switcher > button:hover, .usermenu > button:hover { background: var(--sunken); }
+  .switcher > button:disabled { opacity: 1; cursor: default; background: var(--surface); color: var(--ink); }
   .switcher > button span.name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
   .usermenu { position: relative; }
   .usermenu > button { border-color: transparent; padding: 4px 8px 4px 4px; }
@@ -29,6 +30,7 @@
   .page-head { display: flex; align-items: flex-end; gap: var(--sp-3); margin-bottom: var(--sp-5); flex-wrap: wrap; }
   .page-head .grow p { margin: 0; }
   .page-head .grow { flex: 1 1 240px; }
+  @media (min-width: 641px) { .page-head > .row { align-items: center; } .page-head > .row > .input { width: 260px; max-width: 100%; } }
   @media (max-width: 640px) { .page-head > .row { flex: 1 1 100%; } .page-head > .row .input { flex: 1 1 160px; min-width: 0; } }
   .filters { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; margin-bottom: var(--sp-4); }
   .copyright { padding: 16px 26px 22px; font-size: var(--fs-small); color: var(--muted); text-align: center; }

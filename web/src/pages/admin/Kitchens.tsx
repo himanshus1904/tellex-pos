@@ -47,6 +47,7 @@ function Problems() {
   const ctx = useOutlet()
   const load = useLoad(() => api.get<JobStatus[]>(`${ctx.base}/print-problems`), [ctx.base])
   useLive(ctx.live, ['print'], load.reload)
+  const [all, setAll] = useState(false)
   const jobs = load.data ?? []
   if (!jobs.length) return load.error ? <ErrorBox error={load.error} /> : null
   const retry = (j: JobStatus) => act(() => api.post(`${ctx.base}/print/${j.id}/retry`), 'Sent to the printer again').then(load.reload)
@@ -56,7 +57,7 @@ function Problems() {
       <table class="table">
         <thead><tr><th>What</th><th>Printer</th><th>Problem</th><th>When</th><th /></tr></thead>
         <tbody>
-          {jobs.map((j) => (
+          {(all ? jobs : jobs.slice(0, 8)).map((j) => (
             <tr key={j.id}>
               <td>{j.title}</td>
               <td>{j.printer || <span class="muted">none</span>}</td>
@@ -70,6 +71,7 @@ function Problems() {
           ))}
         </tbody>
       </table>
+      {jobs.length > 8 && <div class="card-foot"><button class="link" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${jobs.length}`}</button></div>}
     </div>
   )
 }
@@ -246,7 +248,7 @@ function KitchenForm({ d, k, onClose, onSaved }: { d: Data; k?: KitchenRow; onCl
 
   const save = () => a.run(async () => {
     const s = Number(sort.trim() || '0')
-    if (!Number.isInteger(s) || s < 0 || s > 9999) throw new Invalid('Order: enter a whole number 0–9999.')
+    if (!Number.isInteger(s) || s < 0 || s > 9999) throw new Invalid('Order: enter a whole number 0–9999.', 'क्रम: 0–9999 के बीच पूरी संख्या लिखें।')
     if (!printKot && !screen) throw new Invalid('Print the KOT or show it on the kitchen screen (or both).', 'KOT प्रिंट करें या किचन स्क्रीन पर दिखाएँ (या दोनों)।')
     if (k?.active && !active && !(await confirmDialog(`Switch off ${k.name}?`, <p class="muted">For all outlets. Its categories and items stay; set them to another section.</p>, 'Switch off'))) return
     const r = await api.post<{ id: string }>(`${ctx.base}/kitchens`, { id: kid, name: name.trim(), sortOrder: s, active })

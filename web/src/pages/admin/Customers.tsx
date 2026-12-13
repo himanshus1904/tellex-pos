@@ -50,9 +50,9 @@ export function CustomersPage() {
               <thead><tr><th>Name</th><th>Mobile</th><th>Credit</th><th class="right">Dues</th><th class="right">Wallet</th><th>Messages</th></tr></thead>
               <tbody>
                 {list.map((c) => (
-                  <tr key={c.id} class={'click' + (c.active ? '' : ' off')} onClick={() => setOpen(c.id)} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') setOpen(c.id) }}>
+                  <tr key={c.id} class={'click' + (c.active ? '' : ' off')} onClick={() => setOpen(c.id)}>
                     <td><b>{c.name}</b>{!c.active && <> <span class="badge grey">Off</span></>}{c.gstin && <div class="small muted">GSTIN {c.gstin}</div>}</td>
-                    <td class="num">{c.phone}</td>
+                    <td class="tab">{c.phone}</td>
                     <td>{c.isCredit ? <span class="badge">Allowed{c.creditLimit > 0 && ` · limit ${money(c.creditLimit)}`}</span> : <span class="muted">—</span>}</td>
                     <td class="right num">{c.outstanding > 0 ? <b style={{ color: 'var(--danger)' }}>{money(c.outstanding)}</b> : '—'}</td>
                     <td class="right num">{c.wallet > 0 ? money(c.wallet) : '—'}</td>
@@ -90,8 +90,8 @@ function CustomerForm({ base, c, onClose, onSaved }: { base: string; c: Customer
     if (!name.trim()) throw new Invalid('Enter customer name.', 'ग्राहक का नाम लिखें।')
     if (!p) throw new Invalid('Enter a valid 10-digit mobile number.', 'सही 10 अंकों का मोबाइल नंबर लिखें।')
     const g = gstin.trim().toUpperCase()
-    if (g && !GSTIN.test(g)) throw new Invalid('GSTIN should be 15 letters and digits, like 29ABCDE1234F1Z5.')
-    if (isCredit && limit === null) throw new Invalid('Enter the credit limit (0 for no limit).')
+    if (g && !GSTIN.test(g)) throw new Invalid('GSTIN should be 15 letters and digits, like 29ABCDE1234F1Z5.', 'GSTIN 15 अक्षर और अंक का होना चाहिए, जैसे 29ABCDE1234F1Z5।')
+    if (isCredit && limit === null) throw new Invalid('Enter the credit limit (0 for no limit).', 'उधार की सीमा लिखें (सीमा न हो तो 0)।')
     const body: CustomerIn = {
       id: c?.id ?? null, name: name.trim(), phone: p, address: address.trim(), gstin: g, isCredit, creditLimit: isCredit ? limit ?? 0 : 0,
       consent: consent && !optOut, optOut, active,
@@ -170,7 +170,7 @@ function CustomerDetail({ base, id, canEdit, onClose, onEdit, onChanged }: {
                 <tbody>
                   <tr><td /><td class="muted">Opening balance</td><td /><td /><td class="right num">{money(l.opening)}</td></tr>
                   {l.rows.map((r, i) => (
-                    <tr key={i}><td class="num">{date(r.at)}</td><td>{r.narration}</td>
+                    <tr key={i}><td class="tab">{date(r.at)}</td><td>{r.narration}</td>
                       <td class="right num">{r.debit ? money(r.debit) : ''}</td><td class="right num">{r.credit ? money(r.credit) : ''}</td>
                       <td class="right num">{money(r.balance)}</td></tr>
                   ))}
@@ -198,7 +198,7 @@ function MoneyForm({ kind, base, c, onClose, onDone }: { kind: 'receive' | 'topu
 
   const save = () => a.run(async () => {
     if (!amount || amount <= 0) throw new Invalid('Enter the amount.', 'राशि लिखें।')
-    if (kind === 'receive' && amount > c.outstanding) throw new Invalid(`Amount is more than the due ${money(c.outstanding)}.`)
+    if (kind === 'receive' && amount > c.outstanding) throw new Invalid(`Amount is more than the due ${money(c.outstanding)}.`, `राशि बकाया ${money(c.outstanding)} से ज़्यादा है।`)
     const body = { amount, mode, reference: reference.trim(), note: note.trim(), requestId: rid }
     if (kind === 'receive') {
       const r = await api.post<ReceiptRes>(`${base}/customers/${c.id}/receive`, body)

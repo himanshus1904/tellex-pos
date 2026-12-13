@@ -1,7 +1,7 @@
 // DineX super admin: every restaurant, new sign-ups, outlet plan / expiry / add-ons / limits, admins, platform settings.
 // Every change is audited on the server.
 
-import { useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
 import { useRoute } from 'preact-iso'
 import { api, qs } from '../../api'
 import { ago, cleanPhone, date } from '../../format'
@@ -20,19 +20,23 @@ export function SuperAdmin() {
   const s = useSession()
   const { params } = useRoute()
   const tab = (params.rest ?? '').split('/')[0] || 'businesses'
+  const [menuOpen, setMenuOpen] = useState(false)
+  useEffect(() => { setMenuOpen(false) }, [tab])
   if (!s.account.admin) return <div class="center"><div class="card"><p>This area is for DineX staff.</p><a href="/">Back</a></div></div>
   const first = s.businesses.flatMap((b) => b.outlets)[0]
   const NAV: [string, string, IconName][] = [['businesses', 'Restaurants', 'restaurant'], ['signups', 'New sign-ups', 'bell'], ['admins', `${BRAND.product} admins`, 'access'], ['settings', 'Settings', 'settings']]
   return (
     <div class="shell">
-      <nav class="side" aria-label={`${BRAND.product} admin`}>
+      <nav class={'side' + (menuOpen ? ' open' : '')} aria-label={`${BRAND.product} admin`}>
+        <button class="x side-close" onClick={() => setMenuOpen(false)} aria-label="Close menu"><Icon name="close" /></button>
         <div class="brand"><img class="word" src="/logo.svg" alt={BRAND.product} /><img class="mark" src="/mark.svg" alt={BRAND.product} /></div>
         <div class="group">Admin</div>
-        {NAV.map(([k, l, ic]) => <a key={k} href={`/admin/${k}`} class={tab === k ? 'on' : ''} title={l}><Icon name={ic} /><span class="lbl">{l}</span></a>)}
+        {NAV.map(([k, l, ic]) => <a key={k} href={`/admin/${k}`} class={tab === k ? 'on' : ''} title={l} aria-current={tab === k ? 'page' : undefined} onClick={() => setMenuOpen(false)}><Icon name={ic} /><span class="lbl">{l}</span></a>)}
         {first && <><div class="group">My restaurant</div><a href={`/o/${first.id}/overview`} title="Open back office"><Icon name="overview" /><span class="lbl">Open back office</span></a></>}
       </nav>
+      {menuOpen && <div class="scrim" onClick={() => setMenuOpen(false)} />}
       <div class="main-col">
-        <header class="topbar"><b class="grow">{BRAND.product} admin</b><UserMenu name={s.account.name || s.account.phone} phone={s.account.phone} role="Admin" onSignOut={() => void s.signOut()} /></header>
+        <header class="topbar"><button class="x menu-btn" onClick={() => setMenuOpen(true)} aria-label="Menu"><Icon name="hamburger" size={20} /></button><b class="grow">{BRAND.product} admin</b><UserMenu name={s.account.name || s.account.phone} phone={s.account.phone} role="Admin" onSignOut={() => void s.signOut()} /></header>
         <main class="main">
           {tab === 'businesses' && <Businesses status={null} />}
           {tab === 'signups' && <Businesses status="PENDING" />}

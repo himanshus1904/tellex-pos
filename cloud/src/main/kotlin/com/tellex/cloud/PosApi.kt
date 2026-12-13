@@ -292,7 +292,7 @@ fun Route.posApi(app: CloudApp, limited: suspend ApplicationCall.(suspend () -> 
     webSocket("/v1/live") {
         val ip = call.ip(app.trustProxy)
         val origin = call.request.header("Origin")?.trimEnd('/')?.lowercase()
-        if (origin != null && origin !in app.cfg.allowedOrigins && origin.substringAfter("://") != call.request.header("Host")?.lowercase()) {
+        if (origin != null && !app.cfg.isOurWebsite(origin, call.request.header("Host"))) {
             close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "origin")); return@webSocket
         }
         val session = runCatching {

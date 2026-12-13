@@ -21,7 +21,7 @@ import { StaffPage } from './admin/Staff'
 import { DevicesPage } from './admin/Devices'
 import { TeamPage } from './admin/Team'
 import { ProfilePage } from './admin/Profile'
-import { SettingsPage } from './admin/Settings'
+import { ColoursPage, SettingsPage } from './admin/Settings'
 import { BillsPage } from './admin/Bills'
 import { DayPage } from './admin/Day'
 import { CustomersPage } from './admin/Customers'
@@ -91,6 +91,7 @@ const GROUPS: [string, Page[]][] = [
   ['Settings', [
     { key: 'start', icon: 'start', label: 'Getting started', component: Start, roles: EDIT },
     { key: 'profile', icon: 'restaurant', label: 'Restaurant & GST', component: ProfilePage, roles: EDIT },
+    { key: 'colours', icon: 'palette', label: 'Colours', component: ColoursPage, roles: ['OWNER'] },
     { key: 'settings', icon: 'settings', label: 'Billing settings', component: SettingsPage, roles: EDIT },
   ]],
 ]
@@ -141,7 +142,7 @@ export function Console() {
               <div key={g}>
                 <div class="group">{g}</div>
                 {shown.map((p) => (
-                  <a key={p.key} href={`/o/${oid}/${p.key}`} class={p.key === page.key ? 'on' : ''} title={p.label} aria-current={p.key === page.key ? 'page' : undefined}>
+                  <a key={p.key} href={`/o/${oid}/${p.key}`} class={p.key === page.key ? 'on' : ''} title={p.label} aria-current={p.key === page.key ? 'page' : undefined} onClick={() => setMenuOpen(false)}>
                     <Icon name={p.icon} /><span class="lbl">{p.label}</span>
                   </a>
                 ))}
@@ -180,7 +181,7 @@ function OutletSwitcher({ outlets, current, multiBusiness, onPick }: { outlets: 
   const many = outlets.length > 1
   return (
     <div class="switcher" ref={box}>
-      <button type="button" aria-haspopup={many ? 'listbox' : undefined} aria-expanded={many ? open : undefined} aria-label="Outlet" onClick={() => many && setOpen(!open)} style={many ? undefined : { cursor: 'default' }}>
+      <button type="button" aria-haspopup={many ? 'listbox' : undefined} aria-expanded={many ? open : undefined} aria-label="Outlet" disabled={!many} onClick={() => many && setOpen(!open)}>
         <Icon name="restaurant" /><span class="name">{label}</span>{many && <Icon name="updown" size={14} />}
       </button>
       {open && (

@@ -46,6 +46,25 @@ data class CloudConfig(
     /** Every origin that may call the API from a browser with credentials. */
     val allowedOrigins: Set<String> get() = (webOrigins + listOfNotNull(webUrl.takeIf { it.isNotBlank() })).map { it.trimEnd('/').lowercase() }.toSet()
 
+    /**
+     * Is a browser page at [origin] our website? Yes when it is a configured address, when it is the address the call was
+     * made to ([host]), or when it is another address of the same Vercel project: besides https://name.vercel.app Vercel
+     * serves a project at https://name-<branch or deployment>-<team>.vercel.app, and people open those from its dashboard.
+     * Used for the same-origin guard of cookie calls and the live connection only, never for CORS: the sign-in cookie is
+     * SameSite=Strict (not sent from another site, and *.vercel.app sites are all different sites) and the live pass is
+     * one-use, so a look-alike project gets nothing from this.
+     */
+    fun isOurWebsite(origin: String, host: String? = null): Boolean {
+        val o = origin.trimEnd('/').lowercase()
+        if (o in allowedOrigins) return true
+        if (host != null && o.substringAfter("://") == host.lowercase()) return true
+        val project = Regex("^https://([a-z0-9][a-z0-9-]*)\\.vercel\\.app$").matchEntire(webUrl.trim().trimEnd('/').lowercase())?.groupValues?.get(1) ?: return false
+        return Regex("^https://" + Regex.escape(project) + "-[a-z0-9-]+\\.vercel\\.app$").matches(o)
+    }
+
+    /** What a blocked person is told: reloading fixes a stale page, and the right address fixes a wrong one. */
+    val blockedMessage: String get() = "Blocked for safety. Reload the page" + (webUrl.takeIf { it.isNotBlank() }?.let { ", or open DineX at ${it.trimEnd('/')}" } ?: "") + "."
+
     val dev get() = env == "dev" || env == "test"
     /**
      * A test server on the internet (DINEX_ENV=staging): run like production (real keys, https), but with no SMS

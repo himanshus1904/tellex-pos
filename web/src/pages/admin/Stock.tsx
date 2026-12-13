@@ -41,7 +41,7 @@ export function StockPage() {
                 <thead><tr><th>Code</th><th>Item</th><th>Category</th><th class="right">In stock</th><th class="right">Alert at</th><th /></tr></thead>
                 <tbody>
                   {shown.map((r) => (
-                    <tr key={r.itemId} class="click" onClick={() => setOpen(r)} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') setOpen(r) }}>
+                    <tr key={r.itemId} class="click" onClick={() => setOpen(r)}>
                       <td class="mono">{r.code}</td>
                       <td>{r.name}{!r.available && <> <span class="badge grey">Out of stock</span></>}</td>
                       <td>{r.category}</td>
@@ -75,7 +75,7 @@ function ItemStock({ row, canEdit, onClose, onChanged }: { row: StockRow; canEdi
 
   const save = () => a.run(async () => {
     if (n === null || (kind !== 'ADJUST' && n === 0)) throw new Invalid('Enter a valid quantity.', 'सही मात्रा लिखें।')
-    if (change === 0) throw new Invalid('The count is the same as the stock. Nothing to change.')
+    if (change === 0) throw new Invalid('The count is the same as the stock. Nothing to change.', 'गिनती स्टॉक के बराबर है। बदलने को कुछ नहीं।')
     if (kind !== 'IN' && !reason.trim()) throw new Invalid('Enter the reason.', 'कारण लिखें।')
     await api.post(`${o.base}/stock`, { itemId: row.itemId, qty: change, type: kind, reason: reason.trim() })
     toast('Stock updated')

@@ -24,7 +24,7 @@
 @layer utilities {
   .muted { color: var(--muted); }
   .small { font-size: var(--fs-small); }
-  .num { font-variant-numeric: tabular-nums; }
+  .num, .tab { font-variant-numeric: tabular-nums; }
   .right { text-align: right; }
   .mono { font-family: var(--mono); }
   .hi { font-family: "Noto Sans Devanagari", var(--font); }

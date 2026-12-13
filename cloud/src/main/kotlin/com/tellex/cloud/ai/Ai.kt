@@ -329,7 +329,7 @@ class Ai(private val db: Db, val cfg: AiConfig, private val provider: LlmProvide
         c.entries.filter { it.key.matches(Regex("^[a-zA-Z_]{1,20}$")) }.take(8).associate { it.key to it.value.replace(Regex("[\\r\\n]+"), " ").take(80) }
 
     private fun lang(l: String) = if (l == "hi") "hi" else "en"
-    private fun off() = ApiError(HttpStatusCode.ServiceUnavailable, "AI_OFF", "The AI Assistant is not available right now.")
+    private fun off() = ApiError(HttpStatusCode.ServiceUnavailable, "AI_OFF", "The AI Assistant is not switched on for this server yet. Please tell your DineX account manager.")
     private fun tooMany() = ApiError(HttpStatusCode.TooManyRequests, "TOO_MANY", "Too many questions in a minute. Please wait a moment.")
     private fun addonRequired() = ApiError(HttpStatusCode.PaymentRequired, "ADDON_REQUIRED", "AI Assistant is an add-on. Contact your Account Manager to activate it.")
 }

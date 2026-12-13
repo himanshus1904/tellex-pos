@@ -21,6 +21,16 @@ function IntInput({ n, onN, disabled }: { n: number; onN: (n: number) => void; d
 
 const CHARGE_TYPES: [string, string][] = [['NONE', 'No charge'], ['FIXED', 'Fixed amount'], ['PERCENT', 'Percent of items']]
 
+/** Its own entry in the side menu, so the colour is easy to find. */
+export function ColoursPage() {
+  return (
+    <>
+      <PageHead title="Colours" sub="Pick the colour of your restaurant. It changes on every screen and device, live." />
+      <ColoursPanel />
+    </>
+  )
+}
+
 export function SettingsPage() {
   const ctx = useOutlet()
   const load = useLoad(() => api.get<OutletSettings>(`${ctx.base}/settings`), [ctx.base])
@@ -56,10 +66,10 @@ function SettingsForm({ initial, onSaved }: { initial: OutletSettings; onSaved: 
       return v
     }
     const charge = (t: string, v: number | null, what: string) => t === 'PERCENT' ? need(v, what, 5000) : t === 'FIXED' ? need(v, what, 1_000_000, true) : 0
-    if (f.idleLockMinutes < 1 || f.idleLockMinutes > 240) throw new Invalid('Auto-lock must be 1 to 240 minutes.')
-    if (f.billCopies > 5 || f.kotCopies > 5) throw new Invalid('Copies must be 0 to 5.')
-    if (f.offlineLimitHours < 1 || f.offlineLimitHours > 168) throw new Invalid('Offline billing limit must be 1 to 168 hours.')
-    if (f.reportEmail.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.reportEmail.trim())) throw new Invalid('The report email looks wrong.')
+    if (f.idleLockMinutes < 1 || f.idleLockMinutes > 240) throw new Invalid('Auto-lock must be 1 to 240 minutes.', 'ऑटो-लॉक 1 से 240 मिनट के बीच होना चाहिए।')
+    if (f.billCopies > 5 || f.kotCopies > 5) throw new Invalid('Copies must be 0 to 5.', 'कॉपी 0 से 5 के बीच होनी चाहिए।')
+    if (f.offlineLimitHours < 1 || f.offlineLimitHours > 168) throw new Invalid('Offline billing limit must be 1 to 168 hours.', 'ऑफ़लाइन बिलिंग की सीमा 1 से 168 घंटे के बीच होनी चाहिए।')
+    if (f.reportEmail.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.reportEmail.trim())) throw new Invalid('The report email looks wrong.', 'रिपोर्ट का ईमेल सही नहीं लग रहा।')
     const body: OutletSettings = {
       ...f,
       parcelChargeValue: charge(f.parcelChargeType, f.parcelChargeValue, 'Parcel charge'),

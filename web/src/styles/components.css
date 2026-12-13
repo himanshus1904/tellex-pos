@@ -27,6 +27,8 @@
   .link { background: none; border: 0; color: var(--brand-text); padding: 0; font-weight: 600; }
   .link:hover { text-decoration: underline; }
   .link.danger { color: var(--danger); }
+  .card-foot { padding: 10px 16px; border-top: 1px solid var(--line); }
+  @media (max-width: 640px) { button.link { min-height: 36px; padding: 0 4px; } }
   label.btn { cursor: pointer; }
 
   /* ---------- forms */
@@ -47,10 +49,10 @@
   .input-wrap > .input { padding-left: 40px; }
   .input-wrap > .pre + .input { padding-left: 46px; }
   /* one real input that looks like six boxes: autofill, paste and screen readers keep working */
-  .input.code { font-family: var(--mono); font-size: 26px; font-weight: 700; text-align: left; letter-spacing: .72em; padding: 8px 0 8px .45em; width: calc(6 * 1.72em + .1em); max-width: 100%;
+  .input.code { font-family: var(--mono); font-size: 26px; font-weight: 700; text-align: left; letter-spacing: .72em; padding: 8px 0 8px .45em; width: calc(6 * (1ch + .72em) + .45em + 2px); max-width: 100%;
     background-image: repeating-linear-gradient(90deg, transparent 0, transparent calc(1ch + .72em - 1px), var(--line-strong) calc(1ch + .72em - 1px), var(--line-strong) calc(1ch + .72em)); background-size: 100% 100%; background-clip: padding-box; border-radius: var(--r); min-height: 56px; }
   .check { display: inline-flex; gap: 8px; align-items: center; cursor: pointer; user-select: none; }
-  .check input { width: 18px; height: 18px; accent-color: var(--brand); }
+  .check input { width: 18px; height: 18px; flex: none; accent-color: var(--brand); }
   .switch { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; user-select: none; }
   .switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
   .switch .track { width: 38px; height: 22px; border-radius: var(--r-pill); background: var(--line-strong); position: relative; transition: background-color .15s; flex: none; }
@@ -149,12 +151,12 @@
   .modal.wide { max-width: 860px; }
   .modal-head { padding: 14px 18px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
   .modal-head h2 { margin: 0; flex: 1; }
-  .modal-body { padding: 16px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+  .modal-body { padding: 16px 18px; overflow-y: auto; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
   .modal-foot { padding: 12px 18px; border-top: 1px solid var(--line); display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
   .x { background: none; border: 0; color: var(--muted); padding: 6px; border-radius: 8px; display: grid; place-items: center; }
   .x:hover { background: var(--sunken); color: var(--ink); }
-  .backdrop.drawer-wrap { place-items: stretch end; padding: 0; }
-  .drawer { background: var(--surface); width: 100%; max-width: 520px; height: 100%; display: flex; flex-direction: column; box-shadow: var(--shadow-3); animation: slide-in .18s ease-out; }
+  .backdrop.drawer-wrap { place-items: stretch end; padding: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  .drawer { background: var(--surface); width: 100%; max-width: 520px; height: 100%; max-height: 100%; min-height: 0; display: flex; flex-direction: column; box-shadow: var(--shadow-3); animation: slide-in .18s ease-out; }
   .drawer.wide { max-width: 760px; }
   @keyframes slide-in { from { transform: translateX(24px); opacity: .4; } to { transform: none; opacity: 1; } }
   .toasts { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; z-index: 200; align-items: center; pointer-events: none; }

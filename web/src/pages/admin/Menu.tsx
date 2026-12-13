@@ -52,7 +52,7 @@ function PriceFields({ value, set, hint, disabled }: { value: PriceText; set: (v
 
 const int = (t: string, label: string, min = 0, max = 1_000_000) => {
   const n = Number(t.trim() || '0')
-  if (!Number.isInteger(n) || n < min || n > max) throw new Invalid(`${label}: enter a whole number ${min}–${max}.`)
+  if (!Number.isInteger(n) || n < min || n > max) throw new Invalid(`${label}: enter a whole number ${min}–${max}.`, `${label}: ${min}–${max} के बीच पूरी संख्या लिखें।`)
   return n
 }
 
@@ -92,8 +92,11 @@ function Items({ m, reload }: P) {
   const [edit, setEdit] = useState<string | null>(null) // item id, or 'new'
   const catName = useMemo(() => new Map(m.categories.map((c) => [c.id, c.name])), [m.categories])
   const query = q.trim().toLowerCase()
+  // in the order the counter shows them: category, then the item's own order, then name
+  const catOrder = useMemo(() => new Map(m.categories.map((c, n) => [c.id, n])), [m.categories])
   const rows = m.items.filter((i) => (!cat || i.categoryId === cat) &&
     (!query || i.name.toLowerCase().includes(query) || i.code.toLowerCase().includes(query) || i.nameHi.includes(q.trim())))
+    .sort((a, b) => (catOrder.get(a.categoryId) ?? 0) - (catOrder.get(b.categoryId) ?? 0) || a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
   const editing = edit && edit !== 'new' ? m.items.find((i) => i.id === edit) : undefined
 
   const setAvailable = (i: ItemRow, available: boolean) =>

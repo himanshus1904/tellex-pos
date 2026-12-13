@@ -150,12 +150,10 @@ class Auth(private val db: Db, private val cfg: CloudConfig) {
     private fun checkCsrf(call: ApplicationCall) {
         val m = call.request.httpMethod.value
         if (m == "GET" || m == "HEAD") return
-        if (call.request.dxHeader() != "1") throw denied("Blocked for safety. Reload the page.")
+        if (call.request.dxHeader() != "1") throw denied(cfg.blockedMessage)
         val origin = call.request.header(HttpHeaders.Origin) ?: return
-        if (origin.trimEnd('/').lowercase() in cfg.allowedOrigins) return
-        val host = origin.substringAfter("://").substringBefore('/')
-        if (!host.equals(call.request.host() + (call.request.local.serverPort.takeIf { it != 80 && it != 443 }?.let { ":$it" } ?: ""), true) &&
-            !host.equals(call.request.header(HttpHeaders.Host), true)) throw denied("Blocked for safety. Reload the page.")
+        val own = call.request.host() + (call.request.local.serverPort.takeIf { it != 80 && it != 443 }?.let { ":$it" } ?: "")
+        if (!cfg.isOurWebsite(origin, own) && !cfg.isOurWebsite(origin, call.request.header(HttpHeaders.Host))) throw denied(cfg.blockedMessage)
     }
 
     suspend fun logout(call: ApplicationCall) {

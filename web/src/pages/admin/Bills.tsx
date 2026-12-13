@@ -66,7 +66,7 @@ export function BillsPage() {
         </>}
         <Field label="Status"><Select value={status} onValue={setStatus} options={STATUS} label="Status" /></Field>
         <Field label="Search" class="grow">
-          <Input value={q} onValue={setQ} placeholder="Bill no., customer name or mobile" onEnter={() => setSearch(q.trim())} maxLength={40} />
+          <Input value={q} onValue={setQ} placeholder="Bill no., name or mobile" onEnter={() => setSearch(q.trim())} maxLength={40} />
         </Field>
         <button class="btn ghost" style={{ alignSelf: 'flex-end' }} onClick={() => setSearch(q.trim())}>Search</button>
       </div>
@@ -95,10 +95,9 @@ function BillTable({ bills, onOpen }: { bills: BillBrief[]; onOpen: (id: string)
           <thead><tr><th>Bill</th><th>Time</th><th>Type</th><th>Table</th><th>Customer</th><th class="right">Total</th><th>Paid by</th><th>Status</th></tr></thead>
           <tbody>
             {bills.map((b) => (
-              <tr key={b.id} class={'click' + (b.status === 'VOID' ? ' off' : '')} onClick={() => onOpen(b.id)} tabIndex={0}
-                onKeyDown={(e) => { if (e.key === 'Enter') onOpen(b.id) }}>
+              <tr key={b.id} class={'click' + (b.status === 'VOID' ? ' off' : '')} onClick={() => onOpen(b.id)}>
                 <td><b>{b.label}</b></td>
-                <td class="num">{multiDay ? dateTime(b.createdAt) : time(b.createdAt)}</td>
+                <td class="tab">{multiDay ? dateTime(b.createdAt) : time(b.createdAt)}</td>
                 <td>{typeLabel(b.type)}</td>
                 <td>{b.table}</td>
                 <td>{b.customer}</td>
@@ -188,7 +187,7 @@ function BillView({ b }: { b: BillDto }) {
         <h3>Payments</h3>
         {b.payments.length === 0 ? <p class="muted">Not paid yet.</p> : (
           <table class="table"><tbody>{b.payments.map((p, i) => (
-            <tr key={i}><td>{p.mode}</td><td>{p.reference}</td><td class="num">{dateTime(p.at)}</td><td class="right num">{money(p.amount)}</td></tr>
+            <tr key={i}><td>{p.mode}</td><td>{p.reference}</td><td class="tab">{dateTime(p.at)}</td><td class="right num">{money(p.amount)}</td></tr>
           ))}</tbody></table>
         )}
       </div>

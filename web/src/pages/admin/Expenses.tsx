@@ -98,8 +98,8 @@ function Vouchers({ heads, canEdit }: { heads: ExpenseHead[]; canEdit: boolean }
                 <tbody>
                   {list.map((v) => (
                     <tr key={v.id} class={v.deleted ? 'off' : ''}>
-                      <td class="num">{v.no}</td>
-                      <td class="num">{dateTime(v.spentAt)}</td>
+                      <td class="tab">{v.no}</td>
+                      <td class="tab">{dateTime(v.spentAt)}</td>
                       <td>{v.head}{v.note && <div class="small muted">{v.note}</div>}</td>
                       <td>{v.paidTo}</td>
                       <td>{v.mode}</td>
@@ -142,7 +142,7 @@ function VoucherForm({ v, heads, onClose, onSaved }: { v: Voucher | null; heads:
     if (!headId) throw new Invalid('Choose expense head.', 'खर्च का प्रकार चुनें।')
     if (!amount || amount <= 0) throw new Invalid('Enter a valid amount.', 'सही राशि लिखें।')
     const spentAt = new Date(when).getTime()
-    if (!Number.isFinite(spentAt)) throw new Invalid('Choose the date.')
+    if (!Number.isFinite(spentAt)) throw new Invalid('Choose the date.', 'तारीख़ चुनें।')
     const expense = { headId, spentAt, amount, mode, paidTo: paidTo.trim(), note: note.trim() }
     if (v) await api.put(`${o.base}/expenses/${v.id}`, { expense })
     else await api.post(`${o.base}/expenses`, { expense, requestId: rid })
