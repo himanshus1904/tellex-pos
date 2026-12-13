@@ -11,7 +11,10 @@ let cached: Promise<ServerInfo> | null = null
 
 /** Asked once per page load; if the server cannot be reached, it is treated as production (no test tools). */
 export function serverInfo(): Promise<ServerInfo> {
-  cached ??= api.get<ServerInfo>('/v1/server', { quietAuth: true }).catch(() => { cached = null; return PRODUCTION })
+  // anything that is not the expected answer counts as production (no test tools), never an error
+  cached ??= api.get<Partial<ServerInfo> | null>('/v1/server', { quietAuth: true })
+    .then((i) => (i && typeof i.testServer === 'boolean' ? { testServer: i.testServer, codeOnScreen: i.codeOnScreen === true } : PRODUCTION))
+    .catch(() => { cached = null; return PRODUCTION })
   return cached
 }
 
