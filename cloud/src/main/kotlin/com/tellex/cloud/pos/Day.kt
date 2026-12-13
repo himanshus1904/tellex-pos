@@ -31,6 +31,9 @@ class Day(private val db: Db, private val events: PosEvents = PosEvents.None) {
 
     suspend fun current(scope: Scope, outlet: UUID): WorkPeriod? = db.tx(scope) { period("w.outlet_id = ? AND w.closed_at IS NULL", outlet) }
 
+    /** The most recently closed day (its Z report), for the website when no day is open. */
+    suspend fun lastClosed(scope: Scope, outlet: UUID): WorkPeriod? = db.tx(scope) { period("w.outlet_id = ? AND w.closed_at IS NOT NULL ORDER BY w.closed_at DESC LIMIT 1", outlet) }
+
     /** Counters of the outlet still holding offline bills, e.g. "C1 Front counter: 3". */
     suspend fun pendingDevices(scope: Scope, outlet: UUID): List<String> = db.tx(scope) {
         query("SELECT label, name, pending_offline FROM devices WHERE outlet_id = ? AND revoked_at IS NULL AND pending_offline > 0 ORDER BY label", outlet) {

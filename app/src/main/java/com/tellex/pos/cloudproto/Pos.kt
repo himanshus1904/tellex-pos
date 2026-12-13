@@ -180,7 +180,7 @@ data class JobStatus(val id: String, val kind: String, val title: String, val re
 @Serializable data class DayOpenReq(val openingCash: Long)
 @Serializable data class DayCloseReq(val countedCash: Long, val note: String = "")
 /** [pendingDevices]: counters still holding offline bills ("C1 Front counter: 3"); closing the day warns about them. */
-@Serializable data class DayRes(val current: WorkPeriod?, val summary: DaySummary?, val pendingDevices: List<String> = emptyList())
+@Serializable data class DayRes(val current: WorkPeriod?, val summary: DaySummary?, val pendingDevices: List<String> = emptyList(), val last: DaySummary? = null)
 @Serializable data class FindCustomerReq(val name: String, val phone: String, val address: String = "", val consent: Boolean = false)
 @Serializable data class MoneyReq(val amount: Long, val mode: String, val reference: String = "", val note: String = "", val requestId: String? = null)
 @Serializable data class AvailableReq(val available: Boolean)

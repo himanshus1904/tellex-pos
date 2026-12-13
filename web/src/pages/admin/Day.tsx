@@ -15,14 +15,17 @@ export function DayPage() {
   return (
     <div class="stack">
       <PageHead title="Day & Z report" sub="The day is opened and closed on the counter (app or browser counter). This page shows it live.">
-        <button class="btn ghost no-print" onClick={() => window.print()} disabled={!load.data?.summary}>Print</button>
+        <button class="btn ghost no-print" onClick={() => window.print()} disabled={!load.data?.summary && !load.data?.last}>Print</button>
       </PageHead>
       <Loaded load={load}>{(d) => d.current && d.summary
         ? <Summary s={d.summary} />
-        : <div class="card stack">
+        : <>
+          <div class="card stack">
             <h2>No day is open</h2>
             <p class="muted">Bills can be made after a cashier opens the day on the counter with the opening cash. When the day is closed, the counter prints the Z report.</p>
-          </div>}
+          </div>
+          {d.last && <><h2 class="mt4">Last closed day</h2><Summary s={d.last} /></>}
+        </>}
       </Loaded>
     </div>
   )

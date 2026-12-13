@@ -114,7 +114,7 @@ fun DayScreen(nav: NavHostController, vm: DayViewModel = hiltViewModel()) {
         }
     }
     if (confirmClose) ConfirmDialog(tr(L("Close the day?", "दिन बंद करें?")),
-        tr(L("Running orders stay open for the next day. The Z report will be printed.", "चालू ऑर्डर अगले दिन के लिए खुले रहेंगे। Z रिपोर्ट छपेगी।")),
+        tr(L("The Z report will be printed. Orders still running or unpaid must be settled or cancelled before the day can close.", "Z रिपोर्ट छपेगी। चालू या भुगतान-बाकी ऑर्डर पहले पूरे या रद्द करने होंगे, तभी दिन बंद होगा।")),
         tr(L("Close day", "दिन बंद करें")), onConfirm = { confirmClose = false; vm.close(Money.parse(cash) ?: 0, note) }, onDismiss = { confirmClose = false }, danger = true)
 }
 

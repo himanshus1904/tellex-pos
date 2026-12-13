@@ -175,7 +175,8 @@ fun Route.posApi(app: CloudApp, limited: suspend ApplicationCall.(suspend () -> 
         call.limited {
             val w = call.staff()
             val cur = S.day.current(w.scope, w.outletId)
-            DayRes(cur, cur?.let { S.day.summary(w.scope, w.outletId, it.id) }, S.day.pendingDevices(w.scope, w.outletId)).toJson()
+            val last = if (cur == null) S.day.lastClosed(w.scope, w.outletId)?.let { S.day.summary(w.scope, w.outletId, it.id) } else null
+            DayRes(cur, cur?.let { S.day.summary(w.scope, w.outletId, it.id) }, S.day.pendingDevices(w.scope, w.outletId), last).toJson()
         }
     }
     post("/v1/pos/day/open") { call.limited { S.day.open(call.staff().c, call.receiveJson<DayOpenReq>(1024).openingCash) } }

@@ -163,7 +163,7 @@ export interface DaySummary {
   byMode: { first: string; second: number }[]; voidCount: number; voidAmount: number; unpaidCount: number
   cancelledItems: number; cancelledValue: number; ncValue: number; cashIn: number; expectedCash: number; runningOrders: number
 }
-export interface DayRes { current: WorkPeriod | null; summary: DaySummary | null }
+export interface DayRes { current: WorkPeriod | null; summary: DaySummary | null; last?: DaySummary | null }
 
 // ---- customers, money
 export interface Customer {
