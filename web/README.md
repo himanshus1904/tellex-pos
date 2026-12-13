@@ -1,6 +1,6 @@
-# Tellex website
+# DineX website
 
-The website for restaurant admins, Tellex admins, the browser counter (`/pos`), the kitchen screen (`/kitchen`) and the order display (`/display`).
+The website for restaurant admins, DineX admins, the browser counter (`/pos`), the kitchen screen (`/kitchen`) and the order display (`/display`).
 Built with TypeScript, Vite and Preact.
 
 ## Run locally

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // The website must stay usable, and say what is wrong, when its calls are answered by a page instead of data.
-describe('a website whose calls do not reach the Tellex server', () => {
+describe('a website whose calls do not reach the DineX server', () => {
   beforeEach(() => { vi.resetModules() })
   afterEach(() => { vi.unstubAllGlobals() })
 

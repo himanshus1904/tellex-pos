@@ -5,6 +5,7 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { count } from '../format'
+import '../styles/charts.css'
 
 export const MODE_COLORS: Record<string, string> = { CASH: 'var(--s1)', CARD: 'var(--s2)', UPI: 'var(--s3)', ONLINE: 'var(--s4)', CREDIT: 'var(--s5)', WALLET: 'var(--s6)' }
 export const CHANNEL_COLORS: Record<string, string> = { DINE_IN: 'var(--s1)', TAKEAWAY: 'var(--s3)', DELIVERY: 'var(--s6)', EXPRESS: 'var(--s5)', SWIGGY: 'var(--s2)', ZOMATO: 'var(--s4)' }

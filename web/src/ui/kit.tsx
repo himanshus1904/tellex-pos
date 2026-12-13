@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import qrcode from 'qrcode-generator'
 import { ApiError } from '../api'
 import { parseRupees, rupees } from '../format'
+import { Icon, type IconName } from './icons'
 
 // ---------------------------------------------------------------- toasts and confirm dialogs (global)
 
@@ -34,7 +35,7 @@ export function Overlays() {
   return (
     <>
       <div class="toasts" role="status" aria-live="polite">
-        {toasts.map((t) => <div key={t.id} class={'toast ' + t.kind}>{t.text}</div>)}
+        {toasts.map((t) => <div key={t.id} class={'toast ' + t.kind}>{t.kind === 'ok' && <Icon name="done" />}{t.kind === 'bad' && <Icon name="alert" />}{t.text}</div>)}
       </div>
       {ask && (
         <Modal title={ask.title} onClose={() => answer(false)} foot={<>
@@ -94,11 +95,11 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]): Load<T> {
   return { data, error, loading, reload, set: setData }
 }
 
-/** Shows a spinner, the error, or the content once loaded. */
+/** Shows placeholder shapes while loading, the error, or the content once loaded. */
 export function Loaded<T>({ load, children }: { load: Load<T>; children: (d: T) => ComponentChildren }) {
   if (load.data === undefined) {
     if (load.error) return <div class="stack"><ErrorBox error={load.error} /><div><button class="btn ghost" onClick={load.reload}>Try again</button></div></div>
-    return <div class="loading"><div class="spinner" /></div>
+    return <Skeletons />
   }
   return <>{load.error ? <ErrorBox error={load.error} /> : null}{children(load.data)}</>
 }
@@ -150,7 +151,7 @@ export function Modal(props: { title: string; onClose: () => void; children: Com
   return (
     <div class="backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) props.onClose() }}>
       <div class={'modal' + (props.wide ? ' wide' : '')} role="dialog" aria-modal="true" aria-label={props.title}>
-        <div class="modal-head"><h2>{props.title}</h2><button class="x" onClick={props.onClose} aria-label="Close">×</button></div>
+        <div class="modal-head"><h2>{props.title}</h2><button class="x" onClick={props.onClose} aria-label="Close"><Icon name="close" /></button></div>
         <div class="modal-body">{props.children}</div>
         {props.foot && <div class="modal-foot">{props.foot}</div>}
       </div>
@@ -171,7 +172,10 @@ export function Tabs<K extends string>({ tabs, on, set }: { tabs: [K, string][];
   return <div class="tabs" role="tablist">{tabs.map(([k, label]) => <button key={k} role="tab" aria-selected={k === on} class={k === on ? 'on' : ''} onClick={() => set(k)}>{label}</button>)}</div>
 }
 
-export const Empty = ({ children }: { children: ComponentChildren }) => <div class="empty">{children}</div>
+/** Nothing here yet: an icon, one line (the children), and optionally the one action that fills it. */
+export const Empty = ({ children, icon = 'search', title, action }: { children?: ComponentChildren; icon?: IconName; title?: string; action?: ComponentChildren }) => (
+  <div class="empty"><div class="empty-icon"><Icon name={icon} size={22} /></div>{title && <b>{title}</b>}{children && <div>{children}</div>}{action && <div class="mt2">{action}</div>}</div>
+)
 export const Veg = ({ veg }: { veg: boolean }) => <span class={veg ? 'veg' : 'nonveg'} title={veg ? 'Veg' : 'Non-veg'} />
 
 // ---------------------------------------------------------------- inputs
@@ -185,11 +189,18 @@ type InputProps = {
   value: string; onValue: (v: string) => void; class?: string; type?: string; placeholder?: string; autoFocus?: boolean
   inputMode?: 'text' | 'numeric' | 'decimal' | 'tel' | 'email' | 'search'; autoComplete?: string; maxLength?: number; required?: boolean
   disabled?: boolean; id?: string; min?: string | number; max?: string | number; step?: string; onEnter?: () => void
+  /** Text shown inside the box before the value, for example "+91" or "₹". */
+  prefix?: string
+  /** An icon inside the box before the value (for example a search icon). */
+  icon?: IconName
+  'data-testid'?: string
 }
-export function Input({ value, onValue, class: c, onEnter, ...rest }: InputProps) {
+export function Input({ value, onValue, class: c, onEnter, prefix, icon, ...rest }: InputProps) {
   // Preact 11 types <input> attributes per "type"; these props are all valid for every type used here
-  return <input {...(rest as Record<string, unknown>)} class={'input ' + (c ?? '')} value={value} onInput={(e) => onValue(e.currentTarget.value)}
+  const input = <input {...(rest as Record<string, unknown>)} class={'input ' + (c ?? '')} value={value} onInput={(e) => onValue(e.currentTarget.value)}
     onKeyDown={onEnter ? (e) => { if (e.key === 'Enter') { e.preventDefault(); onEnter() } } : undefined} />
+  if (!prefix && !icon) return input
+  return <div class="input-wrap">{prefix ? <span class="pre">{prefix}</span> : <Icon name={icon!} />}{input}</div>
 }
 
 /**
@@ -237,4 +248,96 @@ export function Qr({ text, label }: { text: string; label: string }) {
   q.make()
   const svg = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true })
   return <div class="qr" role="img" aria-label={label} dangerouslySetInnerHTML={{ __html: svg }} />
+}
+
+// ---------------------------------------------------------------- building blocks of the redesign
+
+/** A button with an optional icon and a real busy state (it cannot be pressed twice while busy). */
+export function Button({ kind = 'primary', icon, busy, small, big, block, iconOnly, label, class: c, children, ...rest }: {
+  kind?: 'primary' | 'ghost' | 'quiet' | 'danger' | 'danger-ghost' | 'ok'; icon?: IconName; busy?: boolean; small?: boolean; big?: boolean; block?: boolean
+  iconOnly?: boolean; /** accessible name when the button shows only an icon */ label?: string; class?: string; children?: ComponentChildren
+  disabled?: boolean; onClick?: (e: MouseEvent) => void; type?: 'button' | 'submit'; autoFocus?: boolean; title?: string; 'data-testid'?: string
+}) {
+  const cls = ['btn', kind === 'danger-ghost' ? 'danger ghost' : kind === 'primary' ? '' : kind, small && 'small', big && 'big', block && 'block', iconOnly && 'icon-only', busy && 'busy', c].filter(Boolean).join(' ')
+  return <button {...(rest as Record<string, unknown>)} class={cls} disabled={rest.disabled || busy} aria-label={iconOnly ? label : undefined} aria-busy={busy || undefined}>{icon && <Icon name={icon} size={small ? 15 : 17} />}{children}</button>
+}
+
+/** A message with an icon: info, warning, ok or error. */
+export function Banner({ kind = 'info', children }: { kind?: 'info' | 'warn' | 'ok' | 'err'; children: ComponentChildren }) {
+  const icon: IconName = kind === 'warn' ? 'warning' : kind === 'ok' ? 'done' : kind === 'err' ? 'alert' : 'info'
+  return <div class={'banner ' + kind} role={kind === 'err' ? 'alert' : 'note'}><Icon name={icon} /><div class="body">{children}</div></div>
+}
+
+/** Placeholder shapes while a page loads (a row of tiles and two blocks). */
+export function Skeletons() {
+  return (
+    <div class="stack" aria-busy="true" aria-label="Loading">
+      <div class="tiles"><div class="skel tile-skel" /><div class="skel tile-skel" /><div class="skel tile-skel" /><div class="skel tile-skel" /></div>
+      <div class="skel block" />
+      <div><div class="skel line" /><div class="skel line mid" /><div class="skel line short" /></div>
+    </div>
+  )
+}
+
+/** A number with a label and, optionally, a change against before (up is good unless [badUp]). */
+export function StatTile({ label, value, icon, change, badUp }: { label: string; value: ComponentChildren; icon?: IconName; change?: { text: string; dir: 'up' | 'down' | 'flat' }; badUp?: boolean }) {
+  const dir = change ? (badUp && change.dir !== 'flat' ? (change.dir === 'up' ? 'down' : 'up') : change.dir) : 'flat'
+  return (
+    <div class="tile">
+      <div class="k">{icon && <Icon name={icon} size={14} />}{label}</div>
+      <div class="v">{value}</div>
+      {change && <div class={'d ' + dir}><Icon name={change.dir === 'down' ? 'trenddown' : 'trendup'} size={14} />{change.text}</div>}
+    </div>
+  )
+}
+
+/** An on/off setting. */
+export function Switch({ checked, onChange, children, disabled }: { checked: boolean; onChange: (v: boolean) => void; children?: ComponentChildren; disabled?: boolean }) {
+  return (
+    <label class="switch">
+      <input type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={(e) => onChange(e.currentTarget.checked)} />
+      <span class="track" />{children}
+    </label>
+  )
+}
+
+/** A small set of options, one chosen (dates, views). */
+export function Segmented<K extends string>({ options, value, onChange, label }: { options: [K, string][]; value: K; onChange: (k: K) => void; label?: string }) {
+  return <div class="seg" role="group" aria-label={label}>{options.map(([k, l]) => <button key={k} type="button" class={k === value ? 'on' : ''} aria-pressed={k === value} onClick={() => onChange(k)}>{l}</button>)}</div>
+}
+
+/** A panel that slides in from the right for longer edit forms. */
+export function Drawer(props: { title: string; onClose: () => void; children: ComponentChildren; foot?: ComponentChildren; wide?: boolean }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') props.onClose() }
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  }, [props.onClose])
+  return (
+    <div class="backdrop drawer-wrap" onMouseDown={(e) => { if (e.target === e.currentTarget) props.onClose() }}>
+      <div class={'drawer' + (props.wide ? ' wide' : '')} role="dialog" aria-modal="true" aria-label={props.title}>
+        <div class="modal-head"><h2>{props.title}</h2><button class="x" onClick={props.onClose} aria-label="Close"><Icon name="close" /></button></div>
+        <div class="modal-body" style={{ flex: 1 }}>{props.children}</div>
+        {props.foot && <div class="modal-foot">{props.foot}</div>}
+      </div>
+    </div>
+  )
+}
+
+/** Closes [onClose] on a click outside [ref] or on Escape. */
+export function useDismiss(open: boolean, ref: { current: HTMLElement | null }, onClose: () => void) {
+  useEffect(() => {
+    if (!open) return
+    const down = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) onClose() }
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    document.addEventListener('mousedown', down); window.addEventListener('keydown', key)
+    return () => { document.removeEventListener('mousedown', down); window.removeEventListener('keydown', key) }
+  }, [open, ref, onClose])
+}
+
+/** Initials in a circle. */
+export function Avatar({ name }: { name: string }) {
+  const parts = name.trim().split(/\s+/).filter(Boolean)
+  const text = ((parts[0]?.[0] ?? '?') + (parts.length > 1 ? parts[parts.length - 1]![0]! : '')).toUpperCase()
+  return <span class="avatar" aria-hidden="true">{text}</span>
 }

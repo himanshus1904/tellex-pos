@@ -5,6 +5,7 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { ApiError, api, streamPost } from '../api'
+import '../styles/ai.css'
 
 type Step = { id: string; label: string; state: 'run' | 'done' | 'error' }
 type Todo = { text: string; done: boolean }
@@ -87,7 +88,7 @@ export function AiChat({ chatPath, feedbackPath, extra, suggestions = SUGGEST }:
       <div class="ai-log" ref={log} aria-live="polite">
         {turns.length === 0 && (
           <div class="ai-welcome">
-            <p>Namaste! Ask about your sales, bills, items, cash, kitchen, customers or stock, or how to do something in Tellex. Hindi, English or Hinglish are all fine.</p>
+            <p>Namaste! Ask about your sales, bills, items, cash, kitchen, customers or stock, or how to do something in DineX. Hindi, English or Hinglish are all fine.</p>
             <div class="ai-sugg">{suggestions.map((s) => <button key={s} type="button" class="chip" onClick={() => void ask(s)}>{s}</button>)}</div>
           </div>
         )}

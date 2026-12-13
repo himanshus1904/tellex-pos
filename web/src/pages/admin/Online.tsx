@@ -30,7 +30,7 @@ export function OnlinePage() {
       <>
         <PageHead title="Zomato & Swiggy" />
         <div class="card"><p>Online orders are not switched on for this outlet.</p>
-          <p class="muted small">Ask Tellex support to switch on online orders. After that you can connect your integrator account here and orders will reach your counters and kitchen by themselves.</p></div>
+          <p class="muted small">Ask DineX support to switch on online orders. After that you can connect your integrator account here and orders will reach your counters and kitchen by themselves.</p></div>
       </>
     )
   }
@@ -462,7 +462,7 @@ function Calls() {
   useLive(ctx.live, ['online'], load.reload)
   return (
     <div class="stack">
-      <p class="small muted">Every call Tellex makes to your integrator in the last 7 days. Failed calls are tried again by themselves a few times; after that, fix the problem (often the API key) and press Retry.</p>
+      <p class="small muted">Every call DineX makes to your integrator in the last 7 days. Failed calls are tried again by themselves a few times; after that, fix the problem (often the API key) and press Retry.</p>
       <div class="card flush"><Loaded load={load}>{(c) => c.length === 0 ? <Empty>No calls yet.</Empty> : <CallTable calls={c} reload={load.reload} />}</Loaded></div>
     </div>
   )

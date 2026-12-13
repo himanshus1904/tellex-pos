@@ -7,6 +7,9 @@ import { api, qs } from '../../api'
 import { ago, cleanPhone, date } from '../../format'
 import { useSession } from '../../session'
 import type { AdminBusiness, AdminOutlet, PlatformAdmin, PlatformSettings } from '../../types'
+import { BRAND } from '../../brand'
+import { Copyright, UserMenu } from '../../ui/chrome'
+import { Icon, type IconName } from '../../ui/icons'
 import { act, Check, confirmDialog, Empty, ErrorBox, Field, Input, Invalid, Loaded, Modal, PageHead, Select, useAction, useLoad } from '../../ui/kit'
 
 const BIZ_STATUS: [string, string][] = [['ACTIVE', 'Active'], ['PENDING', 'New sign-up (pending)'], ['STOPPED', 'Stopped']]
@@ -17,24 +20,28 @@ export function SuperAdmin() {
   const s = useSession()
   const { params } = useRoute()
   const tab = (params.rest ?? '').split('/')[0] || 'businesses'
-  if (!s.account.admin) return <div class="center"><div class="card"><p>This area is for Tellex staff.</p><a href="/">Back</a></div></div>
+  if (!s.account.admin) return <div class="center"><div class="card"><p>This area is for DineX staff.</p><a href="/">Back</a></div></div>
   const first = s.businesses.flatMap((b) => b.outlets)[0]
+  const NAV: [string, string, IconName][] = [['businesses', 'Restaurants', 'restaurant'], ['signups', 'New sign-ups', 'bell'], ['admins', `${BRAND.product} admins`, 'access'], ['settings', 'Settings', 'settings']]
   return (
     <div class="shell">
-      <nav class="side" aria-label="Tellex admin">
-        <div class="brand"><img src="/logo.png" alt="" />Tellex admin</div>
-        {([['businesses', 'Restaurants'], ['signups', 'New sign-ups'], ['admins', 'Tellex admins'], ['settings', 'Settings']] as const).map(([k, l]) =>
-          <a key={k} href={`/admin/${k}`} class={tab === k ? 'on' : ''}>{l}</a>)}
-        {first && <><div class="group">My restaurant</div><a href={`/o/${first.id}/overview`}>Open back office</a></>}
-        <div class="foot">{s.account.name || s.account.phone} · <button class="link" style={{ color: '#9DB8F2' }} onClick={() => void s.signOut()}>Sign out</button></div>
+      <nav class="side" aria-label={`${BRAND.product} admin`}>
+        <div class="brand"><img class="word" src="/logo.svg" alt={BRAND.product} /><img class="mark" src="/mark.svg" alt={BRAND.product} /></div>
+        <div class="group">Admin</div>
+        {NAV.map(([k, l, ic]) => <a key={k} href={`/admin/${k}`} class={tab === k ? 'on' : ''} title={l}><Icon name={ic} /><span class="lbl">{l}</span></a>)}
+        {first && <><div class="group">My restaurant</div><a href={`/o/${first.id}/overview`} title="Open back office"><Icon name="overview" /><span class="lbl">Open back office</span></a></>}
       </nav>
-      <main class="main">
-        {tab === 'businesses' && <Businesses status={null} />}
-        {tab === 'signups' && <Businesses status="PENDING" />}
-        {tab === 'admins' && <Admins />}
-        {tab === 'settings' && <Settings />}
-        {!['businesses', 'signups', 'admins', 'settings'].includes(tab) && <Businesses status={null} />}
-      </main>
+      <div class="main-col">
+        <header class="topbar"><b class="grow">{BRAND.product} admin</b><UserMenu name={s.account.name || s.account.phone} phone={s.account.phone} role="Admin" onSignOut={() => void s.signOut()} /></header>
+        <main class="main">
+          {tab === 'businesses' && <Businesses status={null} />}
+          {tab === 'signups' && <Businesses status="PENDING" />}
+          {tab === 'admins' && <Admins />}
+          {tab === 'settings' && <Settings />}
+          {!['businesses', 'signups', 'admins', 'settings'].includes(tab) && <Businesses status={null} />}
+        </main>
+        <Copyright />
+      </div>
     </div>
   )
 }
@@ -48,7 +55,7 @@ function Businesses({ status }: { status: string | null }) {
   const needle = q.trim().toLowerCase()
   return (
     <>
-      <PageHead title={status ? 'New sign-ups' : 'Restaurants'} sub={status ? 'Restaurants that signed themselves up. Approve to keep them running after the trial, or stop them.' : 'Every restaurant on Tellex.'}>
+      <PageHead title={status ? 'New sign-ups' : 'Restaurants'} sub={status ? 'Restaurants that signed themselves up. Approve to keep them running after the trial, or stop them.' : 'Every restaurant on DineX.'}>
         <Input value={q} onValue={setQ} placeholder="Search name, city, phone" />
         {!status && <button class="btn" onClick={() => setCreating(true)}>New restaurant</button>}
       </PageHead>
@@ -62,7 +69,7 @@ function Businesses({ status }: { status: string | null }) {
                 <div class="card-head">
                   <div class="grow">
                     <h2>{b.name} <span class={'badge ' + (b.status === 'ACTIVE' ? 'ok' : b.status === 'PENDING' ? 'run' : 'bad')}>{b.status.toLowerCase()}</span></h2>
-                    <div class="small muted">{b.city || '—'} · owner {b.ownerName || '—'} {b.ownerPhone} · {b.source === 'SIGNUP' ? 'signed up' : 'created by Tellex'} {date(b.createdAt)}{b.note ? ' · ' + b.note : ''}</div>
+                    <div class="small muted">{b.city || '—'} · owner {b.ownerName || '—'} {b.ownerPhone} · {b.source === 'SIGNUP' ? 'signed up' : 'created by DineX'} {date(b.createdAt)}{b.note ? ' · ' + b.note : ''}</div>
                   </div>
                   {b.status === 'PENDING' && <button class="btn ok small" onClick={() => void act(() => api.post(`/v1/admin/businesses/${b.id}/status`, { status: 'ACTIVE', note: 'approved' }), 'Approved').then(load.reload)}>Approve</button>}
                   <button class="btn ghost small" onClick={() => setEditBiz(b)}>Status</button>
@@ -135,7 +142,7 @@ function BizStatus({ b, onClose, onDone }: { b: AdminBusiness; onClose: () => vo
   return (
     <Modal title={b.name} onClose={onClose} foot={<><button class="btn ghost" onClick={onClose}>Cancel</button><button class="btn" disabled={a.busy} onClick={() => void save()}>Save</button></>}>
       <Field label="Status"><Select value={status} onValue={setStatus} options={BIZ_STATUS} /></Field>
-      <Field label="Note (only Tellex sees it)"><Input value={note} onValue={setNote} maxLength={200} /></Field>
+      <Field label="Note (only DineX sees it)"><Input value={note} onValue={setNote} maxLength={200} /></Field>
       <ErrorBox error={a.error} />
     </Modal>
   )
@@ -178,7 +185,7 @@ function OutletPlan({ o, onClose, onDone }: { o: AdminOutlet; onClose: () => voi
       </div>
       <div class="field"><span>Add-ons</span><div class="row">{ADDONS.map(([k, l]) =>
         <Check key={k} checked={addons.has(k)} onChange={(on) => { const n = new Set(addons); if (on) n.add(k); else n.delete(k); setAddons(n) }}>{l}</Check>)}</div></div>
-      <Field label="Note (only Tellex sees it)"><Input value={note} onValue={setNote} maxLength={200} /></Field>
+      <Field label="Note (only DineX sees it)"><Input value={note} onValue={setNote} maxLength={200} /></Field>
       <ErrorBox error={a.error} />
     </Modal>
   )
@@ -197,7 +204,7 @@ function Admins() {
   }, 'Added')
   return (
     <>
-      <PageHead title="Tellex admins" sub="People who can see and manage every restaurant. They sign in with their phone." />
+      <PageHead title="DineX admins" sub="People who can see and manage every restaurant. They sign in with their phone." />
       <div class="card stack" style={{ marginBottom: 14 }}>
         <div class="row top">
           <Field label="Mobile" class="grow"><Input value={phone} onValue={setPhone} type="tel" inputMode="tel" /></Field>
@@ -212,7 +219,7 @@ function Admins() {
           <tbody>{list.map((x) => (
             <tr key={x.phone}><td class="num">{x.phone}</td><td>{x.name}</td>
               <td class="right">{x.fromServer ? <span class="badge grey">set on the server</span> :
-                <button class="link danger" onClick={async () => { if (await confirmDialog(`Remove ${x.name || x.phone} as Tellex admin?`)) void act(() => api.del(`/v1/admin/admins/${x.phone}`), 'Removed').then(load.reload) }}>Remove</button>}</td></tr>
+                <button class="link danger" onClick={async () => { if (await confirmDialog(`Remove ${x.name || x.phone} as DineX admin?`)) void act(() => api.del(`/v1/admin/admins/${x.phone}`), 'Removed').then(load.reload) }}>Remove</button>}</td></tr>
           ))}</tbody>
         </table></div>
       )}</Loaded>

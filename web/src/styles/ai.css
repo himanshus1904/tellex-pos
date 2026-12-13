@@ -1,0 +1,28 @@
+/* Ask AI chat. */
+@layer components {
+  .ai-chat { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); height: calc(100vh - 190px); min-height: 420px; }
+  .ai-log { flex: 1; overflow-y: auto; padding: var(--sp-4); display: flex; flex-direction: column; gap: 10px; }
+  .ai-welcome p { margin: 0 0 10px; color: var(--muted); }
+  .ai-sugg { display: flex; flex-wrap: wrap; gap: 8px; }
+  .ai-msg { max-width: 760px; padding: 10px 14px; border-radius: var(--r-lg); line-height: 1.5; overflow-wrap: anywhere; }
+  .ai-msg.me { align-self: flex-end; margin-left: auto; background: var(--brand); color: var(--on-brand); white-space: pre-wrap; width: fit-content; }
+  .ai-msg.bot { background: var(--sunken); margin-top: 8px; }
+  .ai-md p { margin: 0 0 8px; } .ai-md p:last-child { margin-bottom: 0; }
+  .ai-md ul, .ai-md ol { margin: 4px 0 8px 20px; padding: 0; }
+  .ai-md .ai-h { font-weight: 700; }
+  .ai-md code { background: var(--line); padding: 0 4px; border-radius: 4px; }
+  .ai-table { margin: 6px 0 10px; font-size: var(--fs-body); } .ai-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .ai-steps { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .ai-step { font-size: 12px; padding: 2px 8px; border-radius: var(--r-pill); background: var(--surface); border: 1px solid var(--line); color: var(--muted); }
+  .ai-step.done { color: var(--ink); } .ai-step.error { color: var(--danger); border-color: var(--danger-line); }
+  .ai-plan { margin: 0 0 8px 18px; padding: 0; font-size: 13px; color: var(--muted); } .ai-plan li.done { text-decoration: line-through; }
+  .ai-typing { display: inline-flex; gap: 4px; padding: 4px 0; } .ai-typing i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); animation: ai-dot 1s infinite ease-in-out; }
+  .ai-typing i:nth-child(2) { animation-delay: .15s; } .ai-typing i:nth-child(3) { animation-delay: .3s; }
+  @keyframes ai-dot { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+  .ai-err { color: var(--danger); margin-top: 6px; } .ai-err a { color: inherit; text-decoration: underline; }
+  .ai-fb { display: flex; gap: 6px; align-items: center; margin-top: 8px; flex-wrap: wrap; } .ai-fb .chip.on { border-color: var(--brand); }
+  .ai-fb form { gap: 6px; } .ai-fb .input { min-width: 220px; }
+  .ai-foot { border-top: 1px solid var(--line); padding: 10px; display: flex; gap: 10px; align-items: flex-end; }
+  .ai-foot textarea { flex: 1; resize: none; }
+  .ai-actions { display: flex; flex-direction: column; gap: 6px; }
+}

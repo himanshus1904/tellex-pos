@@ -284,7 +284,7 @@ function OnlineView({ board, reload, ring }: { board: OnlineBoard | null; reload
       </div>
       {!board.enabled && <div class="warn">Online orders are switched off in the website.</div>}
       {board.status === 'FAILED' && <div class="warn">The integrator is not answering: {board.statusMsg || 'check the connection in the website.'}</div>}
-      {board.autoAccept && <p class="small muted">Auto-accept is on: orders nobody answers are accepted by Tellex.</p>}
+      {board.autoAccept && <p class="small muted">Auto-accept is on: orders nobody answers are accepted by DineX.</p>}
       <OnlineList board={board} paths={paths} canAct={d.can('ACCEPT_ONLINE_ORDER')} reload={reload} now={now} withApproval={withApproval} />
     </div>
   )

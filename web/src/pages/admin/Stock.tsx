@@ -90,7 +90,7 @@ function ItemStock({ row, canEdit, onClose, onChanged }: { row: StockRow; canEdi
         <div class="tile"><div class="k">Low stock alert at</div><div class="v">{row.lowAlert || '—'}</div></div>
       </div>
       {canEdit && (
-        <div class="card stack" style={{ background: '#FAFBFD' }}>
+        <div class="card stack" style={{ background: 'var(--paper)' }}>
           <div class="pill-row">
             {(['IN', 'OUT', 'ADJUST'] as Kind[]).map((k) => <button key={k} class={'pill' + (kind === k ? ' on' : '')} onClick={() => setKind(k)}>{TYPE_LABEL[k]}</button>)}
           </div>

@@ -1,7 +1,7 @@
 import { render } from 'preact'
 import { ErrorBoundary, lazy, LocationProvider, Route, Router, useLocation } from 'preact-iso'
 import { useEffect } from 'preact/hooks'
-import './styles.css'
+import './styles/index.css'
 import { Overlays } from './ui/kit'
 import { SessionProvider, useSession } from './session'
 import { Login } from './pages/Login'
@@ -9,6 +9,8 @@ import { Signup } from './pages/Signup'
 import { Console } from './pages/Console'
 import { useServerInfo } from './server'
 
+// the design gallery exists only in builds made with VITE_GALLERY=1 (preview builds)
+const Gallery = import.meta.env.VITE_GALLERY === '1' ? lazy(() => import('./pages/Gallery').then((m) => m.Gallery)) : null
 const SuperAdmin = lazy(() => import('./pages/super/SuperAdmin').then((m) => m.SuperAdmin))
 const RegisterDevice = lazy(() => import('./pages/pos/Register').then((m) => m.RegisterDevice))
 const PosApp = lazy(() => import('./pages/pos/Pos').then((m) => m.PosApp))
@@ -54,6 +56,7 @@ function App() {
       <ErrorBoundary>
         <Router>
           <Route path="/login" component={Login} />
+          <Route path="/_gallery" component={Gallery ?? Website} />
           <Route path="/pos/register" component={RegisterDevice} />
           <Route path="/pos" component={PosApp} />
           <Route path="/kitchen" component={KitchenApp} />

@@ -1,0 +1,32 @@
+/* Charts and report tables. Series colours go on marks only, never on text. */
+@layer components {
+  .chart-cols { overflow-x: auto; }
+  .chart-cols svg { display: block; max-width: none; }
+  .chart-grid { stroke: var(--line); stroke-width: 1; }
+  .chart-base { stroke: var(--line-strong); stroke-width: 1; }
+  .chart-axis { font-size: 11px; fill: var(--muted); }
+  .chart-axis.strong { fill: var(--ink); font-weight: 700; }
+  .chart-col { outline: none; cursor: default; }
+  .chart-col:focus path, .chart-col:hover path { filter: brightness(.9); }
+  .chart-tip { position: fixed; z-index: 80; background: var(--ink); color: var(--surface); border-radius: 8px; padding: 6px 10px; font-size: 13px; pointer-events: none; box-shadow: var(--shadow-2); max-width: 210px; }
+  .hbars { display: grid; gap: 10px; }
+  .hhead { display: flex; align-items: center; gap: 8px; font-size: var(--fs-body); }
+  .hlabel { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hright { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .rank { width: 20px; height: 20px; border-radius: 50%; background: var(--sunken); color: var(--muted); font-size: 12px; font-weight: 700; display: grid; place-items: center; }
+  .rank.top { background: var(--brand-soft); color: var(--brand-text); }
+  .track { height: 8px; background: var(--sunken); border-radius: 4px; margin-top: 4px; overflow: hidden; }
+  .fill { height: 100%; background: var(--brand-col); border-radius: 4px; }
+  .hrow.first .fill { background: var(--brand); }
+  .stack-bar { display: flex; gap: 2px; height: 14px; border-radius: 7px; overflow: hidden; background: var(--sunken); }
+  .stack-bar .seg { height: 100%; outline: none; }
+  .stack-bar .seg:focus, .stack-bar .seg:hover { filter: brightness(.9); }
+  .legend-rows { display: grid; gap: 6px; margin-top: 10px; }
+  .legend-row { display: flex; align-items: center; gap: 8px; font-size: var(--fs-body); }
+  .legend-row i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+  .legend-row .pct { width: 38px; text-align: right; }
+  .delta { font-size: 13px; font-weight: 600; }
+  .delta.up { color: var(--up); } .delta.down { color: var(--down); }
+  .report-table td.num, .report-table th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .report-table tfoot td { font-weight: 700; border-top: 2px solid var(--line-strong); background: var(--paper); }
+}

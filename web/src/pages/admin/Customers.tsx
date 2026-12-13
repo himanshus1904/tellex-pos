@@ -214,7 +214,7 @@ function MoneyForm({ kind, base, c, onClose, onDone }: { kind: 'receive' | 'topu
 
   if (done) return <div class="okmsg row"><span class="grow">{done}</span><button class="btn small ghost" onClick={onClose}>OK</button></div>
   return (
-    <div class="card stack" style={{ background: '#FAFBFD' }}>
+    <div class="card stack" style={{ background: 'var(--paper)' }}>
       <h3>{kind === 'receive' ? `Receive dues (due ${money(c.outstanding)})` : 'Add money to wallet'}</h3>
       <div class="grid3">
         <Field label="Amount (₹)"><MoneyInput paise={amount} onPaise={setAmount} autoFocus /></Field>

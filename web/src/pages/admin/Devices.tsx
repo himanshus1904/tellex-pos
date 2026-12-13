@@ -96,9 +96,9 @@ function AddDevice({ onClose }: { onClose: () => void }) {
               <p>On the {code.kind === 'POS_WEB' ? 'counter computer' : 'screen'}, open this link (or scan the QR):<br />
                 <a href={code.webLink} target="_blank" rel="noopener noreferrer" class="mono small">{code.webLink}</a></p>
             ) : code.kind === 'PRINTER' ? (
-              <p>Open the Tellex print helper on the computer and enter this code, or scan the QR.</p>
+              <p>Open the DineX print helper on the computer and enter this code, or scan the QR.</p>
             ) : (
-              <p>Open the Tellex app on the device, tap <b>Register this device</b> and scan the QR, or type the code.</p>
+              <p>Open the DineX app on the device, tap <b>Register this device</b> and scan the QR, or type the code.</p>
             )}
             <Qr text={browser ? code.webLink : code.appLink} label="Registration code" />
             <div class="bigcode" data-testid="device-code">{code.code}</div>

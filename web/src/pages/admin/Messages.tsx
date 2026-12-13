@@ -279,7 +279,7 @@ function CheckModal({ s, c, onClose }: { s: MsgSetup; c: MsgConnection; onClose:
       <button class="btn" disabled={a.busy} onClick={() => void go()}>{a.busy ? 'Checking…' : 'Check now'}</button>
     </>}>
       <div class="stack">
-        {c.profile.balanceUrl ? <p class="small muted">Tellex asks the provider for your balance. No message is sent.</p> : <>
+        {c.profile.balanceUrl ? <p class="small muted">DineX asks the provider for your balance. No message is sent.</p> : <>
           <p class="small muted">A real message is sent to this number, using the wording of the message type below (providers block free text).</p>
           <Field label="Your mobile number"><Input value={to} onValue={setTo} inputMode="tel" maxLength={16} autoFocus /></Field>
           <Field label="Message to send"><Select value={event} onValue={setEvent} options={s.events.map((e) => [e.event, e.label] as [string, string])} /></Field>

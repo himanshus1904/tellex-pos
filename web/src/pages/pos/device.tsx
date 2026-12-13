@@ -8,6 +8,7 @@ import { api, ApiError, DEVICE_OUT, STAFF_OUT } from '../../api'
 import type { ApproveRes, DeviceHello, DeviceRegisterRes, StaffBrief, StaffLoginRes } from '../../types'
 import { ErrorBox, errText, Field, Input, Modal, useAction } from '../../ui/kit'
 import { stopLive } from '../../live'
+import '../../styles/pos.css'
 
 export interface DeviceSession {
   hello: DeviceHello
@@ -74,7 +75,7 @@ export function DeviceGate({ kinds, needsStaff, children }: { kinds: string[]; n
     const home = KIND_HOME[hello.kind]
     return <div class="center"><div class="card stack"><h1>{hello.label} · {hello.outletName}</h1>
       <p>This browser is set up as a different screen.</p>
-      {home ? <a class="btn" href={home}>Open it</a> : <p class="muted">Use the Tellex app on this device.</p>}</div></div>
+      {home ? <a class="btn" href={home}>Open it</a> : <p class="muted">Use the DineX app on this device.</p>}</div></div>
   }
   const h = hello!
   if (!h.entitlement.usable) return <div class="center"><div class="card stack"><h1>{h.outletName}</h1><div class="warn">{h.entitlement.reason || 'This outlet cannot bill right now.'}</div><button class="btn ghost" onClick={() => void load()}>Check again</button></div></div>
@@ -97,7 +98,7 @@ export function CodeForm({ onDone }: { onDone: (r: DeviceRegisterRes) => void })
   return (
     <div class="center">
       <form class="card stack" onSubmit={(e) => { e.preventDefault(); void go() }}>
-        <div class="logo"><img src="/logo.png" alt="" />Tellex POS</div>
+        <div class="logo"><img src="/logo.svg" alt="DineX" /></div>
         <h1>Set up this screen</h1>
         <p class="muted">In the website open Devices → Add device, choose the screen type, and type the 8-character code here (or open the link it shows).</p>
         <Field label="Code"><Input class="code" value={code} onValue={(v) => setCode(v.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 9))} autoFocus /></Field>
@@ -132,7 +133,7 @@ function PinScreen({ hello, onDone }: { hello: DeviceHello; onDone: () => Promis
   return (
     <div class="center">
       <div class="card stack" style={{ maxWidth: 460 }}>
-        <div class="logo"><img src="/logo.png" alt="" />{hello.outletName} <span class="badge grey">{hello.label}</span></div>
+        <div class="logo"><img src="/mark.svg" alt="" />{hello.outletName} <span class="badge grey">{hello.label}</span></div>
         {!who ? (
           <>
             <h1>Who is working?</h1>

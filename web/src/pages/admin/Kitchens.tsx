@@ -83,7 +83,7 @@ function Printers({ d, reload }: { d: Data; reload: () => void }) {
   return (
     <div class="card flush">
       <div class="card-head">
-        <div class="grow"><h2>Printers</h2><span class="small muted">Each printer is printed by one device at this outlet: an Android counter, or the Tellex print helper on a Windows computer.</span></div>
+        <div class="grow"><h2>Printers</h2><span class="small muted">Each printer is printed by one device at this outlet: an Android counter, or the DineX print helper on a Windows computer.</span></div>
         {ctx.canEdit && <button class="btn" onClick={() => setEdit('new')}>Add printer</button>}
       </div>
       {d.printers.length === 0 ? <Empty>No printers yet. Without a printer, KOTs still show on kitchen screens.</Empty> : (
@@ -176,7 +176,7 @@ function PrinterForm({ d, p, onClose, onSaved }: { d: Data; p?: PrinterRow; onCl
         </Field>
       ))}
       <Field label="Printed by" hint={conn === 'WINDOWS'
-        ? 'A printer on a Windows computer is printed by the Tellex print helper installed on that computer (Devices → Add → Print helper).'
+        ? 'A printer on a Windows computer is printed by the DineX print helper installed on that computer (Devices → Add → Print helper).'
         : 'Network and Bluetooth printers are printed by an Android counter at this outlet (Devices → Add → Counter).'}>
         <Select value={stationOk ? station : ''} onValue={setStation} options={[
           ['', stations.length ? 'Choose a device' : conn === 'WINDOWS' ? 'No print helper registered yet' : 'No counter registered yet'],

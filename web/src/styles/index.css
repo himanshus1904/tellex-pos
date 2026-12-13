@@ -1,0 +1,6 @@
+/* Layer order: later layers win over earlier ones, whatever the selector. Tokens are set on :root; utilities come last. */
+@layer tokens, base, components, utilities;
+@import './tokens.css';
+@import './base.css';
+@import './components.css';
+@import './shell.css';

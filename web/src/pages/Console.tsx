@@ -2,11 +2,15 @@
 
 import { createContext } from 'preact'
 import type { ComponentType } from 'preact'
-import { useContext, useEffect, useState } from 'preact/hooks'
+import { useContext, useEffect, useRef, useState } from 'preact/hooks'
 import { useLocation, useRoute } from 'preact-iso'
 import { findOutlet, useSession } from '../session'
 import type { Business, OutletSummary } from '../types'
 import { liveSocket } from '../live'
+import { BRAND } from '../brand'
+import { Copyright, UserMenu } from '../ui/chrome'
+import { Icon, type IconName } from '../ui/icons'
+import { useDismiss } from '../ui/kit'
 import { Start } from './admin/Start'
 import { Overview } from './admin/Overview'
 import { MenuPage } from './admin/Menu'
@@ -49,44 +53,44 @@ export function useOutlet(): OutletCtx {
   return c
 }
 
-type Page = { key: string; label: string; component: ComponentType; roles?: string[] }
+type Page = { key: string; label: string; icon: IconName; component: ComponentType; roles?: string[] }
 const EDIT = ['OWNER', 'MANAGER', 'SUPPORT']
 const MONEY = ['OWNER', 'MANAGER', 'ACCOUNTANT', 'SUPPORT']
 const GROUPS: [string, Page[]][] = [
   ['Today', [
-    { key: 'overview', label: 'Overview', component: Overview },
-    { key: 'bills', label: 'Bills', component: BillsPage },
-    { key: 'day', label: 'Day & Z report', component: DayPage },
+    { key: 'overview', icon: 'overview', label: 'Overview', component: Overview },
+    { key: 'bills', icon: 'bills', label: 'Bills', component: BillsPage },
+    { key: 'day', icon: 'day', label: 'Day & Z report', component: DayPage },
   ]],
   ['Sales', [
-    { key: 'dashboard', label: 'Dashboard', component: DashboardPage, roles: MONEY },
-    { key: 'reports', label: 'Reports', component: ReportsPage, roles: MONEY },
-    { key: 'ai', label: 'Ask AI', component: AskAiPage, roles: ['OWNER', 'MANAGER', 'ACCOUNTANT'] },
+    { key: 'dashboard', icon: 'dashboard', label: 'Dashboard', component: DashboardPage, roles: MONEY },
+    { key: 'reports', icon: 'reports', label: 'Reports', component: ReportsPage, roles: MONEY },
+    { key: 'ai', icon: 'ai', label: 'Ask AI', component: AskAiPage, roles: ['OWNER', 'MANAGER', 'ACCOUNTANT'] },
   ]],
   ['Menu & floor', [
-    { key: 'menu', label: 'Menu', component: MenuPage, roles: EDIT },
-    { key: 'floor', label: 'Tables & delivery', component: FloorPage, roles: EDIT },
-    { key: 'kitchens', label: 'Kitchens & printers', component: KitchensPage, roles: EDIT },
+    { key: 'menu', icon: 'menu', label: 'Menu', component: MenuPage, roles: EDIT },
+    { key: 'floor', icon: 'tables', label: 'Tables & delivery', component: FloorPage, roles: EDIT },
+    { key: 'kitchens', icon: 'kitchen', label: 'Kitchens & printers', component: KitchensPage, roles: EDIT },
   ]],
   ['People', [
-    { key: 'staff', label: 'Staff & PINs', component: StaffPage, roles: EDIT },
-    { key: 'devices', label: 'Devices', component: DevicesPage, roles: EDIT },
-    { key: 'team', label: 'Website access', component: TeamPage, roles: ['OWNER', 'SUPPORT'] },
+    { key: 'staff', icon: 'staff', label: 'Staff & PINs', component: StaffPage, roles: EDIT },
+    { key: 'devices', icon: 'devices', label: 'Devices', component: DevicesPage, roles: EDIT },
+    { key: 'team', icon: 'access', label: 'Website access', component: TeamPage, roles: ['OWNER', 'SUPPORT'] },
   ]],
   ['Money', [
-    { key: 'customers', label: 'Customers & dues', component: CustomersPage, roles: MONEY },
-    { key: 'expenses', label: 'Expenses', component: ExpensesPage, roles: MONEY },
-    { key: 'stock', label: 'Stock', component: StockPage, roles: MONEY },
-    { key: 'payouts', label: 'Zomato & Swiggy payouts', component: PayoutsPage, roles: MONEY },
+    { key: 'customers', icon: 'customers', label: 'Customers & dues', component: CustomersPage, roles: MONEY },
+    { key: 'expenses', icon: 'expenses', label: 'Expenses', component: ExpensesPage, roles: MONEY },
+    { key: 'stock', icon: 'stock', label: 'Stock', component: StockPage, roles: MONEY },
+    { key: 'payouts', icon: 'payouts', label: 'Zomato & Swiggy payouts', component: PayoutsPage, roles: MONEY },
   ]],
   ['Integrations', [
-    { key: 'online', label: 'Zomato & Swiggy', component: OnlinePage, roles: MONEY },
-    { key: 'messages', label: 'SMS & WhatsApp', component: MessagesPage, roles: EDIT },
+    { key: 'online', icon: 'online', label: 'Zomato & Swiggy', component: OnlinePage, roles: MONEY },
+    { key: 'messages', icon: 'messages', label: 'SMS & WhatsApp', component: MessagesPage, roles: EDIT },
   ]],
   ['Settings', [
-    { key: 'start', label: 'Getting started', component: Start, roles: EDIT },
-    { key: 'profile', label: 'Restaurant & GST', component: ProfilePage, roles: EDIT },
-    { key: 'settings', label: 'Billing settings', component: SettingsPage, roles: EDIT },
+    { key: 'start', icon: 'start', label: 'Getting started', component: Start, roles: EDIT },
+    { key: 'profile', icon: 'restaurant', label: 'Restaurant & GST', component: ProfilePage, roles: EDIT },
+    { key: 'settings', icon: 'settings', label: 'Billing settings', component: SettingsPage, roles: EDIT },
   ]],
 ]
 const PAGES = GROUPS.flatMap(([, p]) => p)
@@ -117,51 +121,78 @@ export function Console() {
 
   return (
     <Ctx.Provider value={ctx}>
-      <div class="topbar">
-        <button onClick={() => setMenuOpen(true)} aria-label="Menu">☰</button>
-        <b class="grow">{found.outlet.name}</b>
-        <LiveDot path={ctx.live} />
-      </div>
       <div class="shell">
         <nav class={'side' + (menuOpen ? ' open' : '')} aria-label="Main">
-          <div class="brand"><img src="/logo.png" alt="" />Tellex</div>
-          <div class="switch">
-            <select aria-label="Outlet" value={oid} onChange={(e) => route(`/o/${e.currentTarget.value}/${key}`)}>
-              {outlets.map(({ b, o }) => <option key={o.id} value={o.id}>{s.businesses.length > 1 ? b.name + ' · ' : ''}{o.name}</option>)}
-            </select>
-          </div>
+          <button class="x side-close" onClick={() => setMenuOpen(false)} aria-label="Close menu"><Icon name="close" /></button>
+          <div class="brand"><img class="word" src="/logo.svg" alt={BRAND.product} /><img class="mark" src="/mark.svg" alt={BRAND.product} /></div>
           {GROUPS.map(([g, pages]) => {
             const shown = pages.filter(allowed)
             if (!shown.length) return null
             return (
               <div key={g}>
                 <div class="group">{g}</div>
-                {shown.map((p) => <a key={p.key} href={`/o/${oid}/${p.key}`} class={p.key === page.key ? 'on' : ''}>{p.label}</a>)}
+                {shown.map((p) => (
+                  <a key={p.key} href={`/o/${oid}/${p.key}`} class={p.key === page.key ? 'on' : ''} title={p.label} aria-current={p.key === page.key ? 'page' : undefined}>
+                    <Icon name={p.icon} /><span class="lbl">{p.label}</span>
+                  </a>
+                ))}
               </div>
             )
           })}
-          {s.account.admin && <><div class="group">Tellex</div><a href="/admin/businesses">Tellex admin</a></>}
-          <div class="foot">
-            <div class="row"><LiveDot path={ctx.live} /><span>{s.account.name || s.account.phone}</span></div>
-            <div class="small">{roleLabel(role)} · <button class="link" style={{ color: '#9DB8F2' }} onClick={() => void s.signOut()}>Sign out</button></div>
-          </div>
+          {s.account.admin && <><div class="group">{BRAND.product}</div><a href="/admin/businesses" title={`${BRAND.product} admin`}><Icon name="shield" /><span class="lbl">{BRAND.product} admin</span></a></>}
+          <div class="foot">{roleLabel(role)}</div>
         </nav>
-        {menuOpen && <div class="backdrop" style={{ zIndex: 35, background: 'rgba(11,31,75,.3)' }} onClick={() => setMenuOpen(false)} />}
-        <main class="main">
-          {!found.outlet.usable && <div class="warn" style={{ marginBottom: 14 }}>{found.outlet.reason || 'This outlet cannot bill right now.'}</div>}
-          <Comp key={oid} />
-        </main>
+        {menuOpen && <div class="scrim" onClick={() => setMenuOpen(false)} />}
+        <div class="main-col">
+          <header class="topbar">
+            <button class="x menu-btn" onClick={() => setMenuOpen(true)} aria-label="Menu"><Icon name="hamburger" size={20} /></button>
+            <OutletSwitcher outlets={outlets} current={oid} multiBusiness={s.businesses.length > 1} onPick={(id) => route(`/o/${id}/${key}`)} />
+            <span class="grow" />
+            <LivePill path={ctx.live} />
+            <UserMenu name={s.account.name || s.account.phone} phone={s.account.phone} role={roleLabel(role)} onSignOut={() => void s.signOut()} />
+          </header>
+          <main class="main">
+            {!found.outlet.usable && <div class="warn mb4">{found.outlet.reason || 'This outlet cannot bill right now.'}</div>}
+            <Comp key={oid} />
+          </main>
+          <Copyright />
+        </div>
       </div>
     </Ctx.Provider>
   )
 }
 
-function LiveDot({ path }: { path: string }) {
+function OutletSwitcher({ outlets, current, multiBusiness, onPick }: { outlets: { b: Business; o: OutletSummary }[]; current: string; multiBusiness: boolean; onPick: (id: string) => void }) {
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  useDismiss(open, box, () => setOpen(false))
+  const cur = outlets.find(({ o }) => o.id === current)
+  const label = cur ? (multiBusiness ? cur.b.name + ' · ' : '') + cur.o.name : ''
+  const many = outlets.length > 1
+  return (
+    <div class="switcher" ref={box}>
+      <button type="button" aria-haspopup={many ? 'listbox' : undefined} aria-expanded={many ? open : undefined} aria-label="Outlet" onClick={() => many && setOpen(!open)} style={many ? undefined : { cursor: 'default' }}>
+        <Icon name="restaurant" /><span class="name">{label}</span>{many && <Icon name="updown" size={14} />}
+      </button>
+      {open && (
+        <div class="pop" role="listbox" aria-label="Outlets">
+          {outlets.map(({ b, o }) => (
+            <button key={o.id} type="button" role="option" aria-selected={o.id === current} class={o.id === current ? 'on' : ''} onClick={() => { setOpen(false); onPick(o.id) }}>
+              <span class="grow">{multiBusiness ? b.name + ' · ' : ''}{o.name}</span>{o.id === current && <Icon name="check" size={16} />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function LivePill({ path }: { path: string }) {
   const [up, setUp] = useState(false)
   useEffect(() => { const s = liveSocket(path); setUp(s.up); return s.onStatus(setUp) }, [path])
-  return <span class={'live-dot' + (up ? '' : ' off')} title={up ? 'Live updates on' : 'Reconnecting…'} />
+  return <span class={'live-pill' + (up ? '' : ' off')} role="status" title={up ? 'Live updates on' : 'Reconnecting…'}><span class={'live-dot' + (up ? '' : ' off')} />{up ? 'Live' : 'Reconnecting…'}</span>
 }
 
 export function roleLabel(r: string) {
-  return ({ OWNER: 'Owner', MANAGER: 'Manager', ACCOUNTANT: 'Accountant', SUPPORT: 'Tellex support' } as Record<string, string>)[r] ?? r
+  return ({ OWNER: 'Owner', MANAGER: 'Manager', ACCOUNTANT: 'Accountant', SUPPORT: `${BRAND.product} support` } as Record<string, string>)[r] ?? r
 }

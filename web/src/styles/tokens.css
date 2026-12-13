@@ -1,0 +1,54 @@
+/*
+ * Design tokens. Every colour value in the website lives in THIS file (a test fails on a hex colour anywhere else).
+ * The brand family below is the DineX default; a business that picks its own colour gets these eight set from the server
+ * (web/src/theme.ts), and everything else here stays fixed: neutrals, status colours, chart colours, the kitchen surface.
+ */
+@layer tokens {
+  :root {
+    /* brand family (server field -> variable): primary -> --brand, onPrimary -> --on-brand, primaryText -> --brand-text,
+       primaryDark -> --brand-dark, onPrimaryDark -> --on-brand-dark, primarySoft -> --brand-soft, primaryMid -> --brand-mid,
+       primaryBright -> --brand-bright */
+    --brand: #8852FB; --on-brand: #FFFFFF; --brand-text: #834CF5;
+    --brand-dark: #331767; --on-brand-dark: #FFFFFF;
+    --brand-soft: #F0EEFF; --brand-mid: #773CE6; --brand-bright: #9976FD;
+
+    /* neutrals */
+    --ink: #16151D; --ink-2: #454453; --muted: #6A6978;
+    --paper: #F7F7FA; --surface: #FFFFFF; --sunken: #F1F1F6;
+    --line: #E8E8EE; --line-strong: #D3D2DC;
+
+    /* status (never change with the brand) */
+    --pay: #157A3B; --pay-soft: #E8F6EE; --pay-line: #BFE6CD;
+    --run: #B45309; --run-soft: #FEF3E2; --run-line: #F3D6A6;
+    --info: #0E7490; --info-soft: #E3F4F8; --info-line: #B5DDE6;
+    --danger: #C42B33; --danger-soft: #FDECEC; --danger-line: #F1B8BB;
+    --veg: #1E8E3E; --nonveg: #8B3A0E;
+    --on-status: #FFFFFF; --scrim: rgba(22, 21, 29, .45);
+
+    /* shadows */
+    --shadow-1: 0 1px 2px rgba(22, 21, 29, .05);
+    --shadow-2: 0 4px 16px rgba(22, 21, 29, .08), 0 1px 3px rgba(22, 21, 29, .06);
+    --shadow-3: 0 24px 64px rgba(22, 21, 29, .24);
+    --shadow-up: 0 -6px 16px rgba(22, 21, 29, .04);
+    --press: inset 0 1px 2px rgba(0, 0, 0, .18); --qr-bg: #FFFFFF;
+    --ring: color-mix(in srgb, var(--brand-bright) 45%, transparent);
+
+    /* spacing (4 px grid), radii, type */
+    --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px; --sp-8: 32px; --sp-10: 40px;
+    --r-sm: 6px; --r: 10px; --r-lg: 14px; --r-pill: 999px;
+    --fs-title: 24px; --fs-section: 16px; --fs-body: 14px; --fs-small: 12.5px;
+    --font: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, "Noto Sans", "Noto Sans Devanagari", sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+    /* chart colours: fixed, validated for colour-blind readers; series colours go on marks only, never on text */
+    --s1: #1D4ED8; --s2: #F47230; --s3: #00B894; --s4: #F2A600; --s5: #EE7FAC; --s6: #008A17;
+    --brand-col: color-mix(in srgb, var(--brand) 45%, #FFFFFF);
+    --up: #047857; --down: #B91C1C;
+
+    /* the dark kitchen screen: its own surfaces; the brand colour is only ever a bar fill there, never text */
+    --kds-bg: #0F0E17; --kds-bar: #1A1826; --kds-text: #ECEAF6; --kds-muted: #A9A6BD;
+    --tkt-new: #E2E0F0; --tkt-cooking: #FFE3B8; --tkt-late: #FFD0D0; --tkt-ready: #C9EFD6;
+    --live-on: #34C759; --live-off: #F5A524;
+    --test-badge: #B45309;
+  }
+}
