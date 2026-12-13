@@ -1,7 +1,7 @@
 // Takes the brochure's screenshots on the demo stack. Run all, or only named ones:
 //   node brochure/shoot.mjs               every shot
 //   node brochure/shoot.mjs overview bills    only these
-// Shots land in brochure/shots/<name>.jpg (viewport only, 1440x900 at 1.5x). Each shot waits for the page to be live and
+// Shots land in brochure/shots/<name>.jpg (viewport only, 1200x750 at 1.5x). Each shot waits for the page to be live and
 // hides the "Test server" tag, so the brochure shows the product the way a customer sees it.
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -22,7 +22,7 @@ const S = seed()
 const cookieFile = path.join(RUN, 'cookies-owner.json')
 let ownerCtx = null
 
-async function page(ctx, { w = 1440, h = 900, mobile = false, hideBanner = false } = {}) {
+async function page(ctx, { w = 1200, h = 750, mobile = false, hideBanner = false } = {}) {
   const p = await ctx.newPage()
   await p.setViewport({ width: w, height: h, deviceScaleFactor: mobile ? 2 : SCALE, isMobile: mobile, hasTouch: mobile })
   await p.evaluateOnNewDocument(() => { const add = () => { const s = document.createElement('style'); s.textContent = '.test-server{display:none!important}'; document.head.append(s) }; if (document.head) add(); else document.addEventListener('DOMContentLoaded', add) })

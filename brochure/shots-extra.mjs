@@ -111,7 +111,7 @@ export function register(api, def) {
     }, btn, only, n)
     await act('Start', 'Table T7', 0); await sleep(900)                       // a table's ticket is being cooked
     await snap(kds, 'kitchen')
-    for (const n of [2, 3]) { await act('Start', 'Takeaway', n); await sleep(700); await act('Ready', 'Takeaway', n); await sleep(700) }
+    for (const n of [2, 2]) { await act('Start', 'Takeaway', n); await sleep(700); await act('Ready', 'Takeaway', 0); await sleep(700) }
     const board = await device('display', 'DISPLAY', 'Order board', '/display')
     await sleep(2500); await snap(board, 'display')
     for (const p of [kds, board, pos]) await p.close().catch(() => {})
@@ -163,11 +163,11 @@ export function register(api, def) {
   // last: the restaurant's colour changes everywhere, then goes back
   def('colours-green', async () => {
     const p = await owner(); await go(p, O('colours'))
-    await p.evaluate(() => { const b = [...document.querySelectorAll('button[aria-label], button.swatch, .swatches button')]; b[3]?.click() })
+    await p.evaluate(() => { const b = [...document.querySelectorAll('.swatches .swatch')]; b[3]?.click() })
     await sleep(900); await snap(p, 'colours-pick')
     await click(p, 'Save colour'); await sleep(1500)
     await go(p, O('overview')); await snap(p, 'colours-green')
-    await go(p, O('colours')); await p.evaluate(() => { const b = [...document.querySelectorAll('button[aria-label], button.swatch, .swatches button')]; b[0]?.click() }); await sleep(500)
+    await go(p, O('colours')); await p.evaluate(() => { const b = [...document.querySelectorAll('.swatches .swatch')]; b[0]?.click() }); await sleep(500)
     await click(p, 'Save colour').catch(() => {}); await sleep(1200); await p.close()
   })
 }
