@@ -5,7 +5,7 @@ import kotlinx.serialization.json.JsonObject
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
- * A scripted model for tests and offline demos (TELLEX_AI_PROVIDER=fake, never in production).
+ * A scripted model for tests and offline demos (DINEX_AI_PROVIDER=fake, never in production).
  * Each [step] lambda sees what the session has so far and returns the model's next move.
  */
 class FakeProvider(private val script: (FakeSessionView) -> FakeMove) : LlmProvider {

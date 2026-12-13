@@ -10,7 +10,7 @@ npm run e2e:shots -- before          # screenshots of every page at 1440 / 1024 
 
 What it needs: Chrome (set `CHROME_PATH` if it is not in the usual place), the local Postgres on port 55432 (see `cloud/README.md`), and `npm install` in `web/`.
 
-What `npm run e2e` does: resets the database `tellex_e2e`, builds the server (`:cloud:installDist`), starts it as a test server (`TELLEX_ENV=staging`, sign-in code shown on screen for the listed test numbers), starts the website (live updates straight to the server, like the no-domain setup), runs the flows, and stops everything. Server and website logs are in `e2e/server.log` and `e2e/web.log`.
+What `npm run e2e` does: resets the database `tellex_e2e`, builds the server (`:cloud:installDist`), starts it as a test server (`DINEX_ENV=staging`, sign-in code shown on screen for the listed test numbers), starts the website (live updates straight to the server, like the no-domain setup), runs the flows, and stops everything. Server and website logs are in `e2e/server.log` and `e2e/web.log`.
 
 Test an already-running stack instead: `E2E_EXTERNAL=1 E2E_BASE=https://... E2E_API=https://...` (the numbers in `lib.mjs` must be allowed testers there).
 

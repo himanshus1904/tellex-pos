@@ -37,7 +37,7 @@ class SafeHttpTransport(
     private val totalMs: Long = 20_000,
     private val connectMs: Int = 8_000,
     private val maxReply: Int = 64 * 1024,
-    private val allowPrivate: Boolean = System.getenv("TELLEX_OUTBOUND_ALLOW_PRIVATE") == "1",
+    private val allowPrivate: Boolean = Env.get("DINEX_OUTBOUND_ALLOW_PRIVATE") == "1",
 ) : HttpTransport {
 
     override suspend fun execute(req: HttpRequest): HttpResponse {

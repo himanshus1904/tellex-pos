@@ -34,11 +34,11 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
     env:
-      TELLEX_CLOUD_ONLY: "1"
-      TELLEX_TEST_REQUIRE_DB: "1"
-      TELLEX_TEST_DB_URL: jdbc:postgresql://localhost:5432/tellex_test
-      TELLEX_TEST_DB_USER: tellex
-      TELLEX_TEST_DB_PASSWORD: tellex
+      DINEX_CLOUD_ONLY: "1"
+      DINEX_TEST_REQUIRE_DB: "1"
+      DINEX_TEST_DB_URL: jdbc:postgresql://localhost:5432/tellex_test
+      DINEX_TEST_DB_USER: tellex
+      DINEX_TEST_DB_PASSWORD: tellex
     steps:
       - uses: actions/checkout@v4
       - name: Test database with a non-superuser role (row-level security must apply)
@@ -95,7 +95,7 @@ jobs:
       - run: go vet ./...
       - run: go test ./...
       - run: GOOS=windows GOARCH=amd64 go vet ./...
-      - run: GOOS=windows GOARCH=amd64 go build -ldflags "-H windowsgui" -o bin/tellex-print-helper.exe .
+      - run: GOOS=windows GOARCH=amd64 go build -ldflags "-H windowsgui" -o bin/dinex-print-helper.exe .
 
   image:
     name: Server image builds
@@ -103,4 +103,4 @@ jobs:
     needs: [cloud]
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -f cloud/Dockerfile -t tellex-cloud:ci .
+      - run: docker build -f cloud/Dockerfile -t dinex-cloud:ci .

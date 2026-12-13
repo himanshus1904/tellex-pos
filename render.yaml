@@ -1,5 +1,7 @@
-# Render Blueprint: a TEST (staging) Tellex server on the internet, for people trying the website and the apps.
-# Not for real restaurants: TELLEX_ENV=staging shows sign-in codes on screen for the listed test phones.
+# Render Blueprint: a TEST (staging) DineX server on the internet, for people trying the website and the apps.
+# Not for real restaurants: the environment setting staging shows sign-in codes on screen for the listed test phones.
+# The settings below keep their original TELLEX_ names, which the server still reads. The same settings under DINEX_ names
+# work too and win when both are set, so they can be moved over in the dashboard whenever convenient (same values).
 # Cost: the server is a small paid instance (always on); the database is Render's free one (1 GB, deleted after 30 days).
 # For longer testing or real use, change the database plan to a paid one (for example 0.1c-256mb) in the dashboard.
 # Create it in the Render dashboard with New > Blueprint and pick this repository. Secrets are never stored in this file:
@@ -52,7 +54,7 @@ services:
       # comma-separated mobiles allowed to sign in on this test server (the server refuses to start with none)
       - key: TELLEX_TEST_PHONES
         sync: false
-      # mobiles that see the Tellex admin console
+      # mobiles that see the DineX admin console
       - key: TELLEX_ADMIN_PHONES
         sync: false
       # the website address, for example https://tellex-web.vercel.app

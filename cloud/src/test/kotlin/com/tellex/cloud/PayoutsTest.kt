@@ -46,7 +46,7 @@ class PayoutsTest {
         DriverManager.getConnection(PosTest.url, PosTest.user, PosTest.pass).use { c -> c.createStatement().use { it.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public;") } }
         val app = CloudApp(CloudConfig(PosTest.url, PosTest.user, PosTest.pass, env = "test", adminPhones = setOf(ADMIN), pepper = PosTest.PEPPER))
         app.db.migrate()
-        try { testApplication { application { tellex(app) }; block(app) } } finally { app.db.close() }
+        try { testApplication { application { dinex(app) }; block(app) } } finally { app.db.close() }
     }
 
     private fun HttpRequestBuilder.jsonBody(s: String) { contentType(ContentType.Application.Json); setBody(s) }

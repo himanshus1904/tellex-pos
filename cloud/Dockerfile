@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
-# Tellex Cloud API. Build from the repository root:
-#   docker build -f cloud/Dockerfile -t tellex-cloud .
+# DineX Cloud API. Build from the repository root:
+#   docker build -f cloud/Dockerfile -t dinex-cloud .
 # same Gradle version as gradle/wrapper/gradle-wrapper.properties; using the image avoids downloading it during the build
 FROM gradle:8.11.1-jdk17 AS build
 WORKDIR /src
@@ -12,18 +12,18 @@ COPY app/src/main/java/com/tellex/pos/integrations app/src/main/java/com/tellex/
 COPY app/src/main/java/com/tellex/pos/recon app/src/main/java/com/tellex/pos/recon
 COPY app/src/main/java/com/tellex/pos/cloudproto app/src/main/java/com/tellex/pos/cloudproto
 COPY cloud cloud
-ENV TELLEX_CLOUD_ONLY=1
+ENV DINEX_CLOUD_ONLY=1
 RUN --mount=type=cache,target=/home/gradle/.gradle/caches gradle --no-daemon -q :cloud:installDist
 
 FROM eclipse-temurin:17-jre
 # receipts are drawn with Java2D (bundled Noto fonts); headless Java2D needs fontconfig
 RUN apt-get update && apt-get install -y --no-install-recommends fontconfig && rm -rf /var/lib/apt/lists/* \
- && useradd --system --uid 10001 tellex
-COPY --from=build /src/cloud/build/install/tellex-cloud /opt/tellex
-USER tellex
-ENV PORT=8080 TELLEX_TRUST_PROXY=1 JAVA_OPTS="-XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError -Djava.awt.headless=true"
+ && useradd --system --uid 10001 dinex
+COPY --from=build /src/cloud/build/install/dinex-cloud /opt/dinex
+USER dinex
+ENV PORT=8080 DINEX_TRUST_PROXY=1 JAVA_OPTS="-XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError -Djava.awt.headless=true"
 EXPOSE 8080
 # HTTP/1.1 with a Host header: Ktor 3.0.x answers 500 to a request without one
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --start-interval=5s --retries=3 \
   CMD ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /healthz HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '^ok' <&3"]
-ENTRYPOINT ["/opt/tellex/bin/tellex-cloud"]
+ENTRYPOINT ["/opt/dinex/bin/dinex-cloud"]

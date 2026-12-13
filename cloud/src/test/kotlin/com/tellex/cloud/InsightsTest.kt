@@ -59,7 +59,7 @@ class InsightsTest {
         tokens.clear()
         val app = CloudApp(CloudConfig(url, user, pass, env = "test", pepper = PosTest.PEPPER, publicUrl = "https://api.example.in", webUrl = "https://app.example.in"))
         app.db.migrate()
-        try { testApplication { application { tellex(app) }; block(app) } } finally { app.db.close() }
+        try { testApplication { application { dinex(app) }; block(app) } } finally { app.db.close() }
     }
 
     private fun HttpRequestBuilder.jsonBody(s: String) { contentType(ContentType.Application.Json); setBody(s) }

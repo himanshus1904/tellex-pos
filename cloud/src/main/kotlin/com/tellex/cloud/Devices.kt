@@ -34,8 +34,11 @@ data class StaffCtx(val dev: Dev, val staffId: UUID, val name: String, val role:
  */
 class Devices(private val db: Db, private val cfg: CloudConfig, private val tenancy: Tenancy) {
     companion object {
-        const val DEVICE_COOKIE = "tlx_dev"
-        const val STAFF_COOKIE = "tlx_staff"
+        const val DEVICE_COOKIE = "dx_dev"
+        const val STAFF_COOKIE = "dx_staff"
+        /** The cookie names before the DineX rename; a browser counter registered earlier still carries them. */
+        const val LEGACY_DEVICE_COOKIE = "tlx_dev"
+        const val LEGACY_STAFF_COOKIE = "tlx_staff"
         const val STAFF_HEADER = "X-Staff-Session"
         const val CODE_MINUTES = 10L
         /** Unused registration codes one person may have open at an outlet at the same time. */
@@ -76,7 +79,7 @@ class Devices(private val db: Db, private val cfg: CloudConfig, private val tena
         }
         val server = URLEncoder.encode(cfg.publicUrl, Charsets.UTF_8)
         val shown = code.take(4) + "-" + code.drop(4)
-        return DeviceCodeRes(shown, "tellexpos://register?server=$server&code=$code", "${cfg.webUrl}/pos/register?code=$code", expires, r.kind)
+        return DeviceCodeRes(shown, "dinex://register?server=$server&code=$code", "${cfg.webUrl}/pos/register?code=$code", expires, r.kind)
     }
 
     // ---------------------------------------------------------------- device: trade the code for a device token
@@ -114,13 +117,13 @@ class Devices(private val db: Db, private val cfg: CloudConfig, private val tena
 
     private fun deviceToken(call: ApplicationCall): String? =
         call.request.header(HttpHeaders.Authorization)?.takeIf { it.startsWith("Device ") }?.removePrefix("Device ")?.trim()
-            ?: call.request.cookies[DEVICE_COOKIE]?.also { checkBrowser(call) }
+            ?: call.request.cookieOr(DEVICE_COOKIE, LEGACY_DEVICE_COOKIE)?.also { checkBrowser(call) }
 
-    /** Cookie calls (browser POS) must carry X-Tellex and come from an allowed website. */
+    /** Cookie calls (browser POS) must carry X-DineX (or the older X-Tellex) and come from an allowed website. */
     private fun checkBrowser(call: ApplicationCall) {
         val m = call.request.httpMethod.value
         if (m == "GET" || m == "HEAD") return
-        if (call.request.header("X-Tellex") != "1") throw denied("Blocked for safety. Reload the page.")
+        if (call.request.dxHeader() != "1") throw denied("Blocked for safety. Reload the page.")
         val origin = call.request.header(HttpHeaders.Origin)?.trimEnd('/')?.lowercase() ?: return
         val host = call.request.header(HttpHeaders.Host)?.lowercase()
         if (origin !in cfg.allowedOrigins && origin.substringAfter("://") != host) throw denied("Blocked for safety. Reload the page.")
@@ -150,7 +153,7 @@ class Devices(private val db: Db, private val cfg: CloudConfig, private val tena
     /** A staff member signed in on a registered device; refreshes the idle timer. */
     suspend fun staff(call: ApplicationCall, ip: String): StaffCtx {
         val dev = device(call, ip)
-        val token = call.request.header(STAFF_HEADER) ?: call.request.cookies[STAFF_COOKIE] ?: throw ApiError(HttpStatusCode.Unauthorized, "STAFF_LOGIN", "Please sign in with your PIN.")
+        val token = call.request.header(STAFF_HEADER) ?: call.request.cookieOr(STAFF_COOKIE, LEGACY_STAFF_COOKIE) ?: throw ApiError(HttpStatusCode.Unauthorized, "STAFF_LOGIN", "Please sign in with your PIN.")
         if (token.length !in 20..100) throw ApiError(HttpStatusCode.Unauthorized, "STAFF_LOGIN", "Please sign in with your PIN.")
         return db.tx(Scope.SYSTEM) {
             val row = one("""SELECT s.staff_id, s.last_active, s.idle_minutes, s.last_active < now() - make_interval(mins => s.idle_minutes) AS idle,
@@ -269,7 +272,7 @@ class Devices(private val db: Db, private val cfg: CloudConfig, private val tena
     }
 
     suspend fun logout(call: ApplicationCall) {
-        val token = call.request.header(STAFF_HEADER) ?: call.request.cookies[STAFF_COOKIE] ?: return
+        val token = call.request.header(STAFF_HEADER) ?: call.request.cookieOr(STAFF_COOKIE, LEGACY_STAFF_COOKIE) ?: return
         db.tx(Scope.SYSTEM) { update("UPDATE staff_sessions SET revoked = true WHERE token_hash = ?", hash("staff:$token")) }
     }
 

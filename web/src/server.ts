@@ -1,4 +1,4 @@
-// What kind of server this website talks to. A test server (TELLEX_ENV=staging or dev) shows a "Test server" label,
+// What kind of server this website talks to. A test server (DINEX_ENV=staging or dev) shows a "Test server" label,
 // shows the sign-in code on screen instead of sending an SMS, and offers the Test integrator for pretend online orders.
 
 import { useEffect, useState } from 'preact/hooks'

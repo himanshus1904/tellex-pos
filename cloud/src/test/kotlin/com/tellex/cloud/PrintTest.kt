@@ -244,7 +244,7 @@ class PrintTest {
 
     @Test fun businessEventsPingLiveScreensOnlyAfterCommit() {
         DriverManager.getConnection(PosTest.url, PosTest.user, PosTest.pass).use { c ->
-            c.createStatement().use { it.execute("LISTEN tellex_live") }
+            c.createStatement().use { it.execute("LISTEN dinex_live") }
             val pg = c.unwrap(PGConnection::class.java)
             pg.getNotifications(10)
             kot()

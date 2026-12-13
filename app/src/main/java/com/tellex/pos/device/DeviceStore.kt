@@ -108,10 +108,10 @@ class DeviceStore @Inject constructor(@ApplicationContext ctx: Context) {
         private val badLink = L("This is not a DineX device code. Make a new one in the website: Devices → Add device.",
             "यह DineX डिवाइस कोड नहीं है। वेबसाइट में नया बनाएँ: डिवाइस → डिवाइस जोड़ें।")
 
-        /** Reads the QR from the website: tellexpos://register?server=https://api…&code=ABCD2345 */
+        /** The QR shows dinex://register?server=https://api…&code=ABCD2345; a code made before the rename starts with tellexpos:// and still works. */
         fun parseQr(text: String): RegisterCode {
             val u = runCatching { Uri.parse(text.trim()) }.getOrNull() ?: throw PosError(badLink)
-            if (u.scheme != "tellexpos" || u.host != "register") throw PosError(badLink)
+            if ((u.scheme != "dinex" && u.scheme != "tellexpos") || u.host != "register") throw PosError(badLink)
             val server = u.getQueryParameter("server").orEmpty()
             val code = u.getQueryParameter("code").orEmpty()
             if (server.isBlank() || code.isBlank()) throw PosError(badLink)

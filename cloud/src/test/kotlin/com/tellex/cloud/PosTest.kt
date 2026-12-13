@@ -29,9 +29,9 @@ import java.util.UUID
 /** The POS rules in the cloud (ported from the device repositories), on a real PostgreSQL, including concurrency. */
 class PosTest {
     companion object {
-        val url = System.getenv("TELLEX_TEST_DB_URL") ?: "jdbc:postgresql://localhost:55432/tellex_test"
-        val user = System.getenv("TELLEX_TEST_DB_USER") ?: "tellex"
-        val pass = System.getenv("TELLEX_TEST_DB_PASSWORD") ?: "tellex"
+        val url = Env.get("DINEX_TEST_DB_URL") ?: "jdbc:postgresql://localhost:55432/tellex_test"
+        val user = Env.get("DINEX_TEST_DB_USER") ?: "tellex"
+        val pass = Env.get("DINEX_TEST_DB_PASSWORD") ?: "tellex"
         var available = false
         const val PEPPER = "test-pepper-test-pepper-test-pepper-00"
         @BeforeClass @JvmStatic fun db() { available = runCatching { DriverManager.getConnection(url, user, pass).use { true } }.getOrDefault(false) }

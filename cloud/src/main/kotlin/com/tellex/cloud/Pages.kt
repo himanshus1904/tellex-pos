@@ -106,22 +106,22 @@ class BillPage(private val db: Db) {
 
 /**
  * Background jobs. Hourly: tell owners when an outlet has not uploaded for 24 hours (once a day per outlet), using
- * the configured SMS template TELLEX_ALERT_TEXT with {outlet}. Without a template the job only logs.
+ * the configured SMS template DINEX_ALERT_TEXT with {outlet}. Without a template the job only logs.
  */
 class Jobs(private val db: Db, private val cfg: CloudConfig) {
     private val log = LoggerFactory.getLogger("jobs")
-    private val alertText = System.getenv("TELLEX_ALERT_TEXT").orEmpty().takeIf { "{outlet}" in it }
-    private val alertTemplate = System.getenv("TELLEX_ALERT_TEMPLATE_ID").orEmpty()
+    private val alertText = Env.get("DINEX_ALERT_TEXT").orEmpty().takeIf { "{outlet}" in it }
+    private val alertTemplate = Env.get("DINEX_ALERT_TEMPLATE_ID").orEmpty()
     private val profile: HttpProfile? = cfg.otpProfileJson.takeIf { it.isNotBlank() }?.let { json.decodeFromString(HttpProfile.serializer(), it) }
     private val transport = SafeHttpTransport()
 
     /**
-     * Owner alert by SMS for [kind] (ORDER_WAITING, CHANNEL_FAILED), using the DLT template in TELLEX_ALERT_<KIND>_TEXT
-     * (with {outlet}) and TELLEX_ALERT_<KIND>_TEMPLATE_ID. Without them the alert is only logged and audited.
+     * Owner alert by SMS for [kind] (ORDER_WAITING, CHANNEL_FAILED), using the DLT template in DINEX_ALERT_<KIND>_TEXT
+     * (with {outlet}) and DINEX_ALERT_<KIND>_TEMPLATE_ID. Without them the alert is only logged and audited.
      */
     suspend fun alert(outlet: java.util.UUID, kind: String) {
-        val text = System.getenv("TELLEX_ALERT_${kind}_TEXT").orEmpty().takeIf { "{outlet}" in it }
-        val tid = System.getenv("TELLEX_ALERT_${kind}_TEMPLATE_ID").orEmpty()
+        val text = Env.get("DINEX_ALERT_${kind}_TEXT").orEmpty().takeIf { "{outlet}" in it }
+        val tid = Env.get("DINEX_ALERT_${kind}_TEMPLATE_ID").orEmpty()
         val owners = db.tx(Scope.SYSTEM) {
             query("""SELECT a.phone, o.name FROM outlets o JOIN business_members m ON m.business_id = o.business_id AND m.role = 'OWNER'
                      JOIN accounts a ON a.id = m.account_id WHERE o.id = ?""", outlet) { it.getString(1) to it.getString(2) }

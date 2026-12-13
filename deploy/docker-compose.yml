@@ -1,8 +1,8 @@
-# Tellex Cloud on one server: API + PostgreSQL + Caddy (automatic HTTPS for api.<your domain>).
+# DineX Cloud on one server: API + PostgreSQL + Caddy (automatic HTTPS for api.<your domain>).
 # The website (web/) is hosted separately on Vercel.
 #   cp deploy/.env.example deploy/.env   # fill it in
 #   docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
-# With a managed PostgreSQL, remove the "db" service and point TELLEX_DB_URL at it.
+# With a managed PostgreSQL, remove the "db" service and point DINEX_DB_URL at it.
 services:
   db:
     image: postgres:16
@@ -11,7 +11,7 @@ services:
       POSTGRES_DB: tellex
       POSTGRES_USER: ${DB_ADMIN_USER}
       POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:?set DB_ADMIN_PASSWORD}
-      APP_DB_PASSWORD: ${TELLEX_DB_PASSWORD:?set TELLEX_DB_PASSWORD}
+      APP_DB_PASSWORD: ${DINEX_DB_PASSWORD:?set DINEX_DB_PASSWORD}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./initdb:/docker-entrypoint-initdb.d:ro
@@ -26,29 +26,29 @@ services:
     depends_on: { db: { condition: service_healthy } }
     # only what the API needs: the database superuser password is deliberately not passed in
     environment:
-      TELLEX_DB_URL: jdbc:postgresql://db:5432/tellex
-      TELLEX_DB_USER: tellex_app
-      TELLEX_DB_PASSWORD: ${TELLEX_DB_PASSWORD:?set TELLEX_DB_PASSWORD}
-      TELLEX_ENV: ${TELLEX_ENV:-prod}
-      TELLEX_PEPPER: ${TELLEX_PEPPER:-}
-      TELLEX_SECRET_KEY: ${TELLEX_SECRET_KEY:-}
-      TELLEX_PUBLIC_URL: ${TELLEX_PUBLIC_URL:-}
-      TELLEX_WEB_URL: ${TELLEX_WEB_URL:-}
-      TELLEX_WEB_ORIGINS: ${TELLEX_WEB_ORIGINS:-}
-      TELLEX_ADMIN_PHONES: ${TELLEX_ADMIN_PHONES:-}
-      TELLEX_OTP_PROFILE: ${TELLEX_OTP_PROFILE:-}
-      TELLEX_OTP_KEY: ${TELLEX_OTP_KEY:-}
-      TELLEX_OTP_SENDER: ${TELLEX_OTP_SENDER:-}
-      TELLEX_OTP_ENTITY: ${TELLEX_OTP_ENTITY:-}
-      TELLEX_OTP_TEMPLATE_ID: ${TELLEX_OTP_TEMPLATE_ID:-}
-      TELLEX_OTP_TEXT: ${TELLEX_OTP_TEXT:-}
-      TELLEX_ALERT_TEXT: ${TELLEX_ALERT_TEXT:-}
-      TELLEX_ALERT_TEMPLATE_ID: ${TELLEX_ALERT_TEMPLATE_ID:-}
-      TELLEX_AI_API_KEY: ${TELLEX_AI_API_KEY:-}
-      TELLEX_AI_ENABLED: ${TELLEX_AI_ENABLED:-}
-      TELLEX_AI_MODEL: ${TELLEX_AI_MODEL:-}
-      TELLEX_AI_MODEL_FAST: ${TELLEX_AI_MODEL_FAST:-}
-      TELLEX_SUPPORT_WHATSAPP: ${TELLEX_SUPPORT_WHATSAPP:-}
+      DINEX_DB_URL: jdbc:postgresql://db:5432/tellex
+      DINEX_DB_USER: tellex_app
+      DINEX_DB_PASSWORD: ${DINEX_DB_PASSWORD:?set DINEX_DB_PASSWORD}
+      DINEX_ENV: ${DINEX_ENV:-prod}
+      DINEX_PEPPER: ${DINEX_PEPPER:-}
+      DINEX_SECRET_KEY: ${DINEX_SECRET_KEY:-}
+      DINEX_PUBLIC_URL: ${DINEX_PUBLIC_URL:-}
+      DINEX_WEB_URL: ${DINEX_WEB_URL:-}
+      DINEX_WEB_ORIGINS: ${DINEX_WEB_ORIGINS:-}
+      DINEX_ADMIN_PHONES: ${DINEX_ADMIN_PHONES:-}
+      DINEX_OTP_PROFILE: ${DINEX_OTP_PROFILE:-}
+      DINEX_OTP_KEY: ${DINEX_OTP_KEY:-}
+      DINEX_OTP_SENDER: ${DINEX_OTP_SENDER:-}
+      DINEX_OTP_ENTITY: ${DINEX_OTP_ENTITY:-}
+      DINEX_OTP_TEMPLATE_ID: ${DINEX_OTP_TEMPLATE_ID:-}
+      DINEX_OTP_TEXT: ${DINEX_OTP_TEXT:-}
+      DINEX_ALERT_TEXT: ${DINEX_ALERT_TEXT:-}
+      DINEX_ALERT_TEMPLATE_ID: ${DINEX_ALERT_TEMPLATE_ID:-}
+      DINEX_AI_API_KEY: ${DINEX_AI_API_KEY:-}
+      DINEX_AI_ENABLED: ${DINEX_AI_ENABLED:-}
+      DINEX_AI_MODEL: ${DINEX_AI_MODEL:-}
+      DINEX_AI_MODEL_FAST: ${DINEX_AI_MODEL_FAST:-}
+      DINEX_SUPPORT_WHATSAPP: ${DINEX_SUPPORT_WHATSAPP:-}
     expose: ["8080"]
 
   caddy:

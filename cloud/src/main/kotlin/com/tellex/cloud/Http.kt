@@ -105,11 +105,11 @@ suspend inline fun <reified T> ApplicationCall.receiveJson(limit: Long = 256 * 1
 
 inline fun <reified T> T.toJson(): String = json.encodeToString(kotlinx.serialization.serializer<T>(), this)
 
-/** How many proxies of ours stand in front of the API (TELLEX_PROXY_HOPS, default 1: Caddy). */
-private val proxyHops = System.getenv("TELLEX_PROXY_HOPS")?.toIntOrNull()?.coerceIn(1, 5) ?: 1
+/** How many proxies of ours stand in front of the API (DINEX_PROXY_HOPS, default 1: Caddy). */
+private val proxyHops = Env.get("DINEX_PROXY_HOPS")?.toIntOrNull()?.coerceIn(1, 5) ?: 1
 
 /**
- * Client address. Behind a proxy set TELLEX_TRUST_PROXY=1. The address is read from the right of X-Forwarded-For
+ * Client address. Behind a proxy set DINEX_TRUST_PROXY=1. The address is read from the right of X-Forwarded-For
  * (each proxy appends the address it saw), skipping our own [proxyHops] - 1 inner proxies: entries further left were
  * written by the client and can be anything.
  */
@@ -127,7 +127,7 @@ fun ApplicationCall.ip(trustProxy: Boolean): String {
  */
 fun ApplicationCall.limitKey(trustProxy: Boolean): String {
     val cred = request.header(HttpHeaders.Authorization)?.trim()?.takeIf { it.isNotEmpty() }
-        ?: request.cookies[Auth.COOKIE] ?: request.cookies[Devices.DEVICE_COOKIE]
+        ?: request.cookieOr(Auth.COOKIE, Auth.LEGACY_COOKIE) ?: request.cookieOr(Devices.DEVICE_COOKIE, Devices.LEGACY_DEVICE_COOKIE)
     if (cred.isNullOrEmpty()) return "ip:" + ip(trustProxy)
     val d = java.security.MessageDigest.getInstance("SHA-256").digest(cred.toByteArray())
     return "c:" + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(d.copyOf(18))

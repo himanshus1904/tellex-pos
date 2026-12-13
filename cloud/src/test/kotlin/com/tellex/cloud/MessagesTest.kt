@@ -59,7 +59,7 @@ class MessagesTest {
             sent += line
             reply(line)
         }
-        try { testApplication { application { tellex(app) }; block(app) } } finally { app.db.close() }
+        try { testApplication { application { dinex(app) }; block(app) } } finally { app.db.close() }
     }
 
     private fun HttpRequestBuilder.jsonBody(s: String) { contentType(ContentType.Application.Json); setBody(s) }
@@ -301,7 +301,7 @@ class MessagesTest {
         // STOP, WhatsApp style: the number is blocked for the whole business, pending messages are dropped
         web("/v1/outlets/${s.outlet}/messages/event", """{"event":"BILL_PAID","enabled":true,"channels":["SMS"],"delayMinutes":30}""")
         paidBill(s, "r-msg-0502")
-        r = client.post("/v1/hooks/msg/${s.outlet}/stop") { header("X-Tellex-Token", tok); jsonBody("""{"messages":[{"from":"91$CUSTOMER","text":{"body":" stop "}}]}""") }
+        r = client.post("/v1/hooks/msg/${s.outlet}/stop") { header("X-DineX-Token", tok); jsonBody("""{"messages":[{"from":"91$CUSTOMER","text":{"body":" stop "}}]}""") }
         assertEquals(r.bodyAsText(), HttpStatusCode.OK, r.status)
         assertEquals("SKIPPED", outbox(app).last()["status"])
         paidBill(s, "r-msg-0503")

@@ -46,7 +46,7 @@ class CloudApp(val cfg: CloudConfig, aiProvider: com.tellex.cloud.ai.LlmProvider
         com.tellex.cloud.ai.Ai(db, aiConfig ?: com.tellex.cloud.ai.AiConfig(enabled = true, provider = aiProvider.name), aiProvider,
             com.tellex.cloud.ai.AiTools(db, pos, com.tellex.cloud.ai.HelpIndex.load()), tenancy)
     else com.tellex.cloud.ai.Ai.build(db, aiConfig ?: com.tellex.cloud.ai.AiConfig.fromEnv(dev = cfg.dev), pos, tenancy)
-    val trustProxy = System.getenv("TELLEX_TRUST_PROXY") == "1"
+    val trustProxy = Env.get("DINEX_TRUST_PROXY") == "1"
     val otpLimiter = RateLimiter(20, 60_000)
     /** Per device or signed-in person (see [limitKey]); a busy counter makes well under 200 calls a minute. */
     val apiLimiter = RateLimiter(600, 60_000)
@@ -62,7 +62,7 @@ private fun ApplicationCall.setCookie(name: String, value: String, maxAgeSeconds
     response.header("Set-Cookie", "$name=$value; Path=/" + (maxAgeSeconds?.let { "; Max-Age=$it" } ?: "") + "; HttpOnly; SameSite=Strict" + if (secure) "; Secure" else "")
 }
 
-fun Application.tellex(app: CloudApp) {
+fun Application.dinex(app: CloudApp) {
     install(WebSockets) {
         pingPeriodMillis = 25_000
         timeoutMillis = 60_000
@@ -78,7 +78,7 @@ fun Application.tellex(app: CloudApp) {
             call.response.header("Vary", "Origin")
             if (call.request.local.method == io.ktor.http.HttpMethod.Options) {
                 call.response.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE")
-                call.response.header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Tellex, X-Tellex-Portal, X-Tellex-Web, X-Staff-Session")
+                call.response.header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-DineX, X-DineX-Portal, X-DineX-Web, X-Tellex, X-Tellex-Portal, X-Tellex-Web, X-Staff-Session")
                 call.response.header("Access-Control-Max-Age", "600")
                 call.respond(HttpStatusCode.NoContent)
                 finish()
@@ -111,7 +111,7 @@ fun Application.tellex(app: CloudApp) {
             call.limited {
                 val r = app.auth.verify(call.receiveJson(4096), call.ip(app.trustProxy), call.request.header("User-Agent").orEmpty())
                 // the portal uses an HttpOnly cookie; the app keeps the token itself
-                if (call.request.header("X-Tellex-Portal") == "1") {
+                if (call.request.dxHeader("-Portal") == "1") {
                     val secure = call.request.local.scheme == "https" || call.request.header("X-Forwarded-Proto") == "https"
                     call.response.header("Set-Cookie", "${Auth.COOKIE}=${r.token}; Path=/; Max-Age=${Auth.SESSION_DAYS * 86_400}; HttpOnly; SameSite=Strict" + if (secure) "; Secure" else "")
                     SessionRes("", r.account).toJson()
@@ -119,16 +119,21 @@ fun Application.tellex(app: CloudApp) {
             }
         }
         post("/v1/auth/logout") {
-            call.limited { app.auth.logout(call); call.response.header("Set-Cookie", "${Auth.COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict"); Unit }
+            call.limited {
+                app.auth.logout(call)
+                // both names: a browser signed in before the rename may still hold the old one
+                for (n in listOf(Auth.COOKIE, Auth.LEGACY_COOKIE)) call.response.header("Set-Cookie", "$n=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict")
+                Unit
+            }
         }
 
         // ---- account (the website reads its businesses from /v1/businesses)
         get("/v1/me") { call.limited { val me = app.auth.me(call); MeRes(AccountDto(me.id.toString(), me.phone, me.name, me.admin), emptyList()).toJson() } }
 
-        // ---- Zomato / Swiggy: integrator webhook (token in X-Tellex-Token header or ?token=)
+        // ---- Zomato / Swiggy: integrator webhook (token in X-DineX-Token (or the older X-Tellex-Token) header or ?token=)
         post("/v1/hooks/{provider}/{outlet}") {
             call.handle {
-                val token = call.request.header("X-Tellex-Token") ?: call.request.queryParameters["token"].orEmpty()
+                val token = call.request.dxHeader("-Token") ?: call.request.queryParameters["token"].orEmpty()
                 val provider = call.parameters["provider"].orEmpty(); val outlet = call.uuidParam("outlet"); val ip = call.ip(app.trustProxy)
                 // the token first, so a stranger cannot make us read bodies or use up a restaurant's allowance
                 if (!app.ipLimiter.allow(ip)) throw ApiError(HttpStatusCode.TooManyRequests, "TOO_MANY", "Too many requests.")
@@ -140,11 +145,11 @@ fun Application.tellex(app: CloudApp) {
                 Unit
             }
         }
-        // ---- SMS / WhatsApp provider: delivery reports and STOP replies (token in ?t= or X-Tellex-Token; GET or POST, form or JSON)
+        // ---- SMS / WhatsApp provider: delivery reports and STOP replies (token in ?t= or X-DineX-Token / the older X-Tellex-Token; GET or POST, form or JSON)
         route("/v1/hooks/msg/{outlet}/{kind}") {
             suspend fun ApplicationCall.msgHook() = handle {
                 val outlet = uuidParam("outlet")
-                val token = request.header("X-Tellex-Token") ?: request.queryParameters["t"].orEmpty()
+                val token = request.dxHeader("-Token") ?: request.queryParameters["t"].orEmpty()
                 // the token first: only the restaurant's own provider counts against its allowance
                 if (!app.ipLimiter.allow(ip(app.trustProxy))) throw ApiError(HttpStatusCode.TooManyRequests, "TOO_MANY", "Too many requests.")
                 if (!app.messages.inboundTokenOk(outlet, token)) throw unauth("Bad token.")
@@ -205,7 +210,7 @@ fun Application.tellex(app: CloudApp) {
                 if (!app.otpLimiter.allow("reg:$ip")) throw ApiError(HttpStatusCode.TooManyRequests, "TOO_MANY", "Too many tries. Please wait a minute.")
                 val r = app.devices.register(call.receiveJson(4096), ip)
                 // the browser POS keeps its device token in an HttpOnly cookie instead of handing it to page scripts
-                if (call.request.header("X-Tellex-Web") == "1") { call.setCookie(Devices.DEVICE_COOKIE, r.token, 400L * 86_400); DeviceRegisterRes(r.deviceId, "", r.kind, r.label, r.outletId, r.outletName, r.businessId, r.businessName, r.server).toJson() }
+                if (call.request.dxHeader("-Web") == "1") { call.setCookie(Devices.DEVICE_COOKIE, r.token, 400L * 86_400); DeviceRegisterRes(r.deviceId, "", r.kind, r.label, r.outletId, r.outletName, r.businessId, r.businessName, r.server).toJson() }
                 else r.toJson()
             }
         }
@@ -213,7 +218,7 @@ fun Application.tellex(app: CloudApp) {
             call.limited {
                 val ip = call.ip(app.trustProxy)
                 val dev = app.devices.device(call, ip)
-                val staff = if (call.request.header(Devices.STAFF_HEADER) != null || call.request.cookies[Devices.STAFF_COOKIE] != null) runCatching { app.devices.staff(call, ip) }.getOrNull() else null
+                val staff = if (call.request.header(Devices.STAFF_HEADER) != null || call.request.cookieOr(Devices.STAFF_COOKIE, Devices.LEGACY_STAFF_COOKIE) != null) runCatching { app.devices.staff(call, ip) }.getOrNull() else null
                 call.request.queryParameters["pending"]?.toIntOrNull()?.let { app.devices.setPending(dev, it) }
                 app.devices.hello(dev, staff).toJson()
             }
@@ -223,11 +228,11 @@ fun Application.tellex(app: CloudApp) {
             call.limited {
                 val ip = call.ip(app.trustProxy)
                 val r = app.devices.login(app.devices.device(call, ip), call.receiveJson(1024), ip)
-                if (call.request.header("X-Tellex-Web") == "1") { call.setCookie(Devices.STAFF_COOKIE, r.token, null); StaffLoginRes("", r.staff, r.perms, r.idleMinutes).toJson() }
+                if (call.request.dxHeader("-Web") == "1") { call.setCookie(Devices.STAFF_COOKIE, r.token, null); StaffLoginRes("", r.staff, r.perms, r.idleMinutes).toJson() }
                 else r.toJson()
             }
         }
-        post("/v1/device/logout") { call.limited { app.devices.logout(call); if (call.request.cookies[Devices.STAFF_COOKIE] != null) call.setCookie(Devices.STAFF_COOKIE, "", 0); Unit } }
+        post("/v1/device/logout") { call.limited { app.devices.logout(call); if (call.request.cookieOr(Devices.STAFF_COOKIE, Devices.LEGACY_STAFF_COOKIE) != null) for (n in listOf(Devices.STAFF_COOKIE, Devices.LEGACY_STAFF_COOKIE)) call.setCookie(n, "", 0); Unit } }
         get("/v1/device/approvers") {
             call.limited {
                 val c = app.devices.staff(call, call.ip(app.trustProxy))
@@ -298,5 +303,5 @@ fun main() {
     app.messages.start(bg)
     app.ai.start(bg)
     app.live.listen(bg, cfg)
-    embeddedServer(CIO, port = cfg.port, host = "0.0.0.0") { tellex(app) }.start(wait = true)
+    embeddedServer(CIO, port = cfg.port, host = "0.0.0.0") { dinex(app) }.start(wait = true)
 }

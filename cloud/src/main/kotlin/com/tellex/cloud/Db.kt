@@ -38,7 +38,7 @@ data class CloudConfig(
     val webUrl: String = "",
     /** Websites allowed to call this API with cookies (CORS), e.g. https://app.example.in. The webUrl is always allowed. */
     val webOrigins: Set<String> = emptySet(),
-    /** Database connections this server keeps open (TELLEX_DB_POOL). Keep the total of all servers under Postgres' max_connections. */
+    /** Database connections this server keeps open (DINEX_DB_POOL). Keep the total of all servers under Postgres' max_connections. */
     val dbPool: Int = 16,
     /** A test server without SMS shows sign-in codes on screen, so only these invited numbers (and DineX admins) may sign in. */
     val testPhones: Set<String> = emptySet(),
@@ -48,7 +48,7 @@ data class CloudConfig(
 
     val dev get() = env == "dev" || env == "test"
     /**
-     * A test server on the internet (TELLEX_ENV=staging): run like production (real keys, https), but with no SMS
+     * A test server on the internet (DINEX_ENV=staging): run like production (real keys, https), but with no SMS
      * provider the sign-in code is shown on screen, the website says "Test server", and the test integrator can send
      * pretend Zomato / Swiggy orders. Never for real restaurants.
      */
@@ -57,34 +57,35 @@ data class CloudConfig(
     val testServer get() = env != "prod"
 
     companion object {
-        fun fromEnv(e: Map<String, String> = System.getenv()): CloudConfig {
+        fun fromEnv(raw: Map<String, String> = System.getenv()): CloudConfig {
+            val e = Env.normalize(raw)   // DINEX_x settings; the older TELLEX_x names still answer
             fun req(k: String) = e[k]?.takeIf { it.isNotBlank() } ?: error("Missing environment variable $k")
-            val env = e["TELLEX_ENV"] ?: "prod"
-            require(env in setOf("prod", "staging", "dev", "test")) { "TELLEX_ENV must be prod, staging, dev or test" }
+            val env = e["DINEX_ENV"] ?: "prod"
+            require(env in setOf("prod", "staging", "dev", "test")) { "DINEX_ENV must be prod, staging, dev or test" }
             // test and dev hand out sign-in codes in the answer and use built-in keys: never on a public address
             // (a test server on the internet is "staging", which needs real keys)
-            val public = e["TELLEX_PUBLIC_URL"].orEmpty()
+            val public = e["DINEX_PUBLIC_URL"].orEmpty()
             if ((env == "dev" || env == "test") && public.isNotBlank() && !Regex("^https?://(localhost|127\\.0\\.0\\.1)(:\\d+)?(/.*)?$").matches(public))
-                error("TELLEX_ENV=$env is only for this computer, but TELLEX_PUBLIC_URL is $public. Use TELLEX_ENV=prod on a server (or staging for a test server).")
-            val pepper = e["TELLEX_PEPPER"]?.takeIf { it.length >= 32 } ?: if (env == "prod" || env == "staging") error("TELLEX_PEPPER must be at least 32 characters") else "dev-pepper-not-for-production-0000000000"
-            val target = DbAddress.parse(req("TELLEX_DB_URL"))
-            // TELLEX_DB_USER / TELLEX_DB_PASSWORD win when set; otherwise the user and password inside a postgres:// address are used
-            val dbUser = e["TELLEX_DB_USER"]?.takeIf { it.isNotBlank() } ?: target.user ?: error("Missing environment variable TELLEX_DB_USER")
-            val dbPassword = e["TELLEX_DB_PASSWORD"]?.takeIf { it.isNotEmpty() } ?: target.password.orEmpty()
+                error("DINEX_ENV=$env is only for this computer, but DINEX_PUBLIC_URL is $public. Use DINEX_ENV=prod on a server (or staging for a test server).")
+            val pepper = e["DINEX_PEPPER"]?.takeIf { it.length >= 32 } ?: if (env == "prod" || env == "staging") error("DINEX_PEPPER must be at least 32 characters") else "dev-pepper-not-for-production-0000000000"
+            val target = DbAddress.parse(req("DINEX_DB_URL"))
+            // DINEX_DB_USER / DINEX_DB_PASSWORD win when set; otherwise the user and password inside a postgres:// address are used
+            val dbUser = e["DINEX_DB_USER"]?.takeIf { it.isNotBlank() } ?: target.user ?: error("Missing environment variable DINEX_DB_USER")
+            val dbPassword = e["DINEX_DB_PASSWORD"]?.takeIf { it.isNotEmpty() } ?: target.password.orEmpty()
             return CloudConfig(
                 dbUrl = target.jdbcUrl, dbUser = dbUser, dbPassword = dbPassword,
                 port = e["PORT"]?.toIntOrNull() ?: 8080, env = env,
-                adminPhones = e["TELLEX_ADMIN_PHONES"].orEmpty().split(',').mapNotNull { Phone.normalize(it.trim()) }.toSet(),   // any format: +91, spaces, 0
+                adminPhones = e["DINEX_ADMIN_PHONES"].orEmpty().split(',').mapNotNull { Phone.normalize(it.trim()) }.toSet(),   // any format: +91, spaces, 0
                 pepper = pepper,
-                otpProfileJson = e["TELLEX_OTP_PROFILE"].orEmpty(), otpKey = e["TELLEX_OTP_KEY"].orEmpty(),
-                otpSender = e["TELLEX_OTP_SENDER"].orEmpty(), otpEntity = e["TELLEX_OTP_ENTITY"].orEmpty(),
-                otpTemplateId = e["TELLEX_OTP_TEMPLATE_ID"].orEmpty(),
-                otpText = e["TELLEX_OTP_TEXT"]?.takeIf { "{otp}" in it } ?: "{otp} is your DineX login code. It expires in 5 minutes.",
-                publicUrl = e["TELLEX_PUBLIC_URL"].orEmpty().trimEnd('/'),
-                webUrl = e["TELLEX_WEB_URL"].orEmpty().trimEnd('/'),
-                dbPool = e["TELLEX_DB_POOL"]?.toIntOrNull()?.coerceIn(4, 200) ?: 16,
-                testPhones = e["TELLEX_TEST_PHONES"].orEmpty().split(',').mapNotNull { Phone.normalize(it.trim()) }.toSet(),
-                webOrigins = e["TELLEX_WEB_ORIGINS"].orEmpty().split(',').map { it.trim().trimEnd('/') }.filter { it.startsWith("https://") || it.startsWith("http://localhost") }.toSet(),
+                otpProfileJson = e["DINEX_OTP_PROFILE"].orEmpty(), otpKey = e["DINEX_OTP_KEY"].orEmpty(),
+                otpSender = e["DINEX_OTP_SENDER"].orEmpty(), otpEntity = e["DINEX_OTP_ENTITY"].orEmpty(),
+                otpTemplateId = e["DINEX_OTP_TEMPLATE_ID"].orEmpty(),
+                otpText = e["DINEX_OTP_TEXT"]?.takeIf { "{otp}" in it } ?: "{otp} is your DineX login code. It expires in 5 minutes.",
+                publicUrl = e["DINEX_PUBLIC_URL"].orEmpty().trimEnd('/'),
+                webUrl = e["DINEX_WEB_URL"].orEmpty().trimEnd('/'),
+                dbPool = e["DINEX_DB_POOL"]?.toIntOrNull()?.coerceIn(4, 200) ?: 16,
+                testPhones = e["DINEX_TEST_PHONES"].orEmpty().split(',').mapNotNull { Phone.normalize(it.trim()) }.toSet(),
+                webOrigins = e["DINEX_WEB_ORIGINS"].orEmpty().split(',').map { it.trim().trimEnd('/') }.filter { it.startsWith("https://") || it.startsWith("http://localhost") }.toSet(),
             )
         }
     }
@@ -94,7 +95,7 @@ data class CloudConfig(
 data class DbTarget(val jdbcUrl: String, val user: String?, val password: String?)
 
 object DbAddress {
-    private const val BAD = "TELLEX_DB_URL must look like jdbc:postgresql://host:5432/database or postgres://user:password@host:5432/database"
+    private const val BAD = "DINEX_DB_URL must look like jdbc:postgresql://host:5432/database or postgres://user:password@host:5432/database"
 
     /**
      * Accepts the JDBC form, or the postgres://user:password@host:port/database form that managed hosts hand out (the JDBC driver

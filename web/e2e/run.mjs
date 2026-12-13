@@ -1,6 +1,6 @@
 // One command for the browser tests: `npm run e2e` (all flows), `npm run e2e -- online-test` (one flow),
 // `npm run e2e:shots -- <label>` (screenshots of every page into e2e/shots/<label>/).
-// It starts a throwaway test server (TELLEX_ENV=staging, fresh database tellex_e2e on the local Postgres) and the website, runs, and stops them.
+// It starts a throwaway test server (DINEX_ENV=staging, fresh database tellex_e2e on the local Postgres) and the website, runs, and stops them.
 // Set E2E_EXTERNAL=1 (with E2E_BASE / E2E_API) to test servers that are already running instead.
 import { spawn, spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
@@ -31,17 +31,17 @@ if (!external) {
     '-c', 'DROP DATABASE IF EXISTS tellex_e2e WITH (FORCE)', '-c', 'CREATE DATABASE tellex_e2e OWNER tellex'], { stdio: 'inherit' })
   if (r.status !== 0) { console.error('Could not reset the test database. Is the local Postgres running on port 55432? (see cloud/README.md)'); process.exit(2) }
   console.log('building the test server...')
-  if (sh('TELLEX_CLOUD_ONLY=1 ./gradlew -q :cloud:installDist').status !== 0) process.exit(2)
+  if (sh('DINEX_CLOUD_ONLY=1 ./gradlew -q :cloud:installDist').status !== 0) process.exit(2)
   const env = {
-    ...process.env, TELLEX_DB_URL: 'jdbc:postgresql://localhost:' + (process.env.E2E_PGPORT || '55432') + '/tellex_e2e', TELLEX_DB_USER: 'tellex', TELLEX_DB_PASSWORD: 'tellex',
-    TELLEX_ENV: 'staging', TELLEX_PEPPER: crypto.randomBytes(24).toString('hex'), TELLEX_SECRET_KEY: crypto.randomBytes(32).toString('base64'),
-    TELLEX_PUBLIC_URL: 'http://localhost:8080', TELLEX_WEB_URL: 'http://localhost:5173', PORT: '8080',
-    TELLEX_ADMIN_PHONES: Object.values(ADMINS).join(','), TELLEX_TEST_PHONES: Object.values(PHONES).join(','),
+    ...process.env, DINEX_DB_URL: 'jdbc:postgresql://localhost:' + (process.env.E2E_PGPORT || '55432') + '/tellex_e2e', DINEX_DB_USER: 'tellex', DINEX_DB_PASSWORD: 'tellex',
+    DINEX_ENV: 'staging', DINEX_PEPPER: crypto.randomBytes(24).toString('hex'), DINEX_SECRET_KEY: crypto.randomBytes(32).toString('base64'),
+    DINEX_PUBLIC_URL: 'http://localhost:8080', DINEX_WEB_URL: 'http://localhost:5173', PORT: '8080',
+    DINEX_ADMIN_PHONES: Object.values(ADMINS).join(','), DINEX_TEST_PHONES: Object.values(PHONES).join(','),
   }
   const javaHome = spawnSync('bash', ['-c', `cd "${root}" && source ./env.sh >/dev/null 2>&1; echo $JAVA_HOME`]).stdout.toString().trim()
   if (javaHome) { env.JAVA_HOME = javaHome; env.PATH = `${javaHome}/bin:${env.PATH}` }
   const log = fs.openSync(path.join(here, 'server.log'), 'w')
-  children.push(spawn(path.join(root, 'cloud/build/install/tellex-cloud/bin/tellex-cloud'), [], { env, stdio: ['ignore', log, log] }))
+  children.push(spawn(path.join(root, 'cloud/build/install/dinex-cloud/bin/dinex-cloud'), [], { env, stdio: ['ignore', log, log] }))
   await waitUp('http://localhost:8080/healthz', 90000, 'the test server (see e2e/server.log)')
   const vlog = fs.openSync(path.join(here, 'web.log'), 'w')
   // like the no-domain test server: API calls go through the website's own address, live updates straight to the API with a one-use pass

@@ -46,7 +46,7 @@ class PosApiTest {
         tokens.clear()
         val app = CloudApp(CloudConfig(url, user, pass, env = "test", pepper = PosTest.PEPPER, publicUrl = "https://api.example.in", webUrl = "https://app.example.in"))
         app.db.migrate()
-        try { testApplication { application { tellex(app) }; block(app) } } finally { app.db.close() }
+        try { testApplication { application { dinex(app) }; block(app) } } finally { app.db.close() }
     }
 
     private fun HttpRequestBuilder.jsonBody(s: String) { contentType(ContentType.Application.Json); setBody(s) }
@@ -230,7 +230,7 @@ class PosApiTest {
         val o = signup["outlets"]!!.jsonArray[0].jsonObject.s("id")
         val counter = device(o, "COUNTER")
         suspend fun pass(req: HttpRequestBuilder.() -> Unit, q: String = "") = client.post("/v1/live/ticket$q") { req() }
-        assertEquals(HttpStatusCode.Unauthorized, pass({ header("X-Tellex", "1") }, "?outlet=$o").status)
+        assertEquals(HttpStatusCode.Unauthorized, pass({ header("X-DineX", "1") }, "?outlet=$o").status)
         val stranger = login("9876500077"); val me = login(owner)
         assertEquals("another business's outlet", HttpStatusCode.NotFound, pass({ bearer(stranger) }, "?outlet=$o").status)
         val web = pass({ bearer(me) }, "?outlet=$o").obj().s("ticket")

@@ -40,19 +40,21 @@ class Auth(private val db: Db, private val cfg: CloudConfig) {
 
     init {
         // a code on screen lets anyone sign in as any number: a test server on the internet keeps a guest list
-        if (cfg.staging && codeOnScreen) require(cfg.testPhones.isNotEmpty()) { "TELLEX_ENV=staging without an SMS provider needs TELLEX_TEST_PHONES (the testers' mobile numbers)" }
-        if (cfg.staging) log.warn("TEST SERVER (TELLEX_ENV=staging): " + if (codeOnScreen) "sign-in codes are shown on screen" else "sign-in codes are sent by SMS")
-        if (!cfg.dev && !cfg.staging) require(otpProfile != null && HttpEngine.validate(otpProfile).isEmpty()) { "TELLEX_OTP_PROFILE must be a valid messaging profile in production" }
+        if (cfg.staging && codeOnScreen) require(cfg.testPhones.isNotEmpty()) { "DINEX_ENV=staging without an SMS provider needs DINEX_TEST_PHONES (the testers' mobile numbers)" }
+        if (cfg.staging) log.warn("TEST SERVER (DINEX_ENV=staging): " + if (codeOnScreen) "sign-in codes are shown on screen" else "sign-in codes are sent by SMS")
+        if (!cfg.dev && !cfg.staging) require(otpProfile != null && HttpEngine.validate(otpProfile).isEmpty()) { "DINEX_OTP_PROFILE must be a valid messaging profile in production" }
     }
 
     companion object {
-        const val COOKIE = "tlx_portal"
+        const val COOKIE = "dx_portal"
+        /** The sign-in cookie before the DineX rename; browsers already signed in still carry it. */
+        const val LEGACY_COOKIE = "tlx_portal"
         const val SESSION_DAYS = 30L
         const val OTP_MINUTES = 5L
         const val OTP_PER_DAY = 12L
     }
-    /** Sign-in codes DineX sends in an hour, across everyone (TELLEX_OTP_HOURLY_MAX); beyond it sign-in waits. */
-    private val otpHourly = System.getenv("TELLEX_OTP_HOURLY_MAX")?.toLongOrNull()?.coerceAtLeast(10) ?: 3000L
+    /** Sign-in codes DineX sends in an hour, across everyone (DINEX_OTP_HOURLY_MAX); beyond it sign-in waits. */
+    private val otpHourly = Env.get("DINEX_OTP_HOURLY_MAX")?.toLongOrNull()?.coerceAtLeast(10) ?: 3000L
 
     private fun hash(s: String) = Secrets.sha256(cfg.pepper + ":" + s)
 
@@ -130,7 +132,7 @@ class Auth(private val db: Db, private val cfg: CloudConfig) {
     /** The signed-in account: Bearer token (app) or the portal cookie (browser, with CSRF checks on writes). */
     suspend fun me(call: ApplicationCall): Me {
         val bearer = call.request.header(HttpHeaders.Authorization)?.takeIf { it.startsWith("Bearer ") }?.removePrefix("Bearer ")?.trim()
-        val token = bearer ?: call.request.cookies[COOKIE]?.also { checkCsrf(call) } ?: throw unauth()
+        val token = bearer ?: call.request.cookieOr(COOKIE, LEGACY_COOKIE)?.also { checkCsrf(call) } ?: throw unauth()
         if (token.length !in 20..100) throw unauth()
         return db.tx(Scope.SYSTEM) {
             one("""SELECT a.id, a.phone, a.name, a.disabled FROM sessions s JOIN accounts a ON a.id = s.account_id
@@ -140,15 +142,15 @@ class Auth(private val db: Db, private val cfg: CloudConfig) {
         } ?: throw unauth()
     }
 
-    /** DineX super admin: listed in platform_admins (managed in the admin console) or in TELLEX_ADMIN_PHONES (bootstrap). */
+    /** DineX super admin: listed in platform_admins (managed in the admin console) or in DINEX_ADMIN_PHONES (bootstrap). */
     fun Tx.isAdmin(phone: String): Boolean =
         phone in cfg.adminPhones || one("SELECT 1 FROM platform_admins WHERE phone = ? AND active", phone) { true } == true
 
-    /** Cookie-authenticated writes must come from our own pages (same origin) and carry X-Tellex. */
+    /** Cookie-authenticated writes must come from our own pages (same origin) and carry X-DineX (or the older X-Tellex). */
     private fun checkCsrf(call: ApplicationCall) {
         val m = call.request.httpMethod.value
         if (m == "GET" || m == "HEAD") return
-        if (call.request.header("X-Tellex") != "1") throw denied("Blocked for safety. Reload the page.")
+        if (call.request.dxHeader() != "1") throw denied("Blocked for safety. Reload the page.")
         val origin = call.request.header(HttpHeaders.Origin) ?: return
         if (origin.trimEnd('/').lowercase() in cfg.allowedOrigins) return
         val host = origin.substringAfter("://").substringBefore('/')
@@ -157,7 +159,7 @@ class Auth(private val db: Db, private val cfg: CloudConfig) {
     }
 
     suspend fun logout(call: ApplicationCall) {
-        val token = call.request.header(HttpHeaders.Authorization)?.removePrefix("Bearer ")?.trim() ?: call.request.cookies[COOKIE] ?: return
+        val token = call.request.header(HttpHeaders.Authorization)?.removePrefix("Bearer ")?.trim() ?: call.request.cookieOr(COOKIE, LEGACY_COOKIE) ?: return
         db.tx(Scope.SYSTEM) {
             one("UPDATE sessions SET revoked = true WHERE token_hash = ? RETURNING account_id", hash(token)) { it.getObject(1) as java.util.UUID }
                 ?.let { with(LiveHub) { cutOffAccount(it) } }   // its open live sockets close (others of the same person reconnect)

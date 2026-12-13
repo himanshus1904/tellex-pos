@@ -27,13 +27,13 @@ import java.util.UUID
 
 /**
  * Runs against a real PostgreSQL (non-superuser role, so row-level security is enforced).
- * Set TELLEX_TEST_DB_URL / _USER / _PASSWORD; skipped when no database is reachable.
+ * Set DINEX_TEST_DB_URL / _USER / _PASSWORD; skipped when no database is reachable.
  */
 class CloudTest {
     companion object {
-        val url = System.getenv("TELLEX_TEST_DB_URL") ?: "jdbc:postgresql://localhost:55432/tellex_test"
-        val user = System.getenv("TELLEX_TEST_DB_USER") ?: "tellex"
-        val pass = System.getenv("TELLEX_TEST_DB_PASSWORD") ?: "tellex"
+        val url = Env.get("DINEX_TEST_DB_URL") ?: "jdbc:postgresql://localhost:55432/tellex_test"
+        val user = Env.get("DINEX_TEST_DB_USER") ?: "tellex"
+        val pass = Env.get("DINEX_TEST_DB_PASSWORD") ?: "tellex"
         var available = false
 
         @BeforeClass @JvmStatic fun db() {
@@ -53,7 +53,7 @@ class CloudTest {
         reset()
         val app = CloudApp(cfg())
         app.db.migrate()
-        try { testApplication { application { tellex(app) }; block(app) } } finally { app.db.close() }
+        try { testApplication { application { dinex(app) }; block(app) } } finally { app.db.close() }
     }
 
     private fun HttpRequestBuilder.jsonBody(s: String) { contentType(ContentType.Application.Json); setBody(s) }
@@ -139,15 +139,34 @@ class CloudTest {
 
     @Test fun portalCookieWritesNeedTheSafetyHeader() = run {
         val otp = client.post("/v1/auth/otp") { jsonBody("""{"phone":"9876543210"}""") }.obj().s("testCode")
-        val r = client.post("/v1/auth/verify") { header("X-Tellex-Portal", "1"); jsonBody("""{"phone":"9876543210","code":"$otp"}""") }
+        val r = client.post("/v1/auth/verify") { header("X-DineX-Portal", "1"); jsonBody("""{"phone":"9876543210","code":"$otp"}""") }
         val cookie = r.headers["Set-Cookie"]!!.substringBefore(';')
-        assertTrue(cookie.startsWith("tlx_portal=") && r.headers["Set-Cookie"]!!.contains("HttpOnly"))
+        assertTrue(cookie.startsWith("dx_portal=") && r.headers["Set-Cookie"]!!.contains("HttpOnly"))
         assertEquals("", r.obj().s("token"))  // the website never sees the token
         assertEquals(HttpStatusCode.OK, client.get("/v1/me") { header("Cookie", cookie) }.status)
         val body = """{"businessName":"Xy Cafe","city":"Pune","ownerName":"Xy"}"""
         assertEquals(HttpStatusCode.Forbidden, client.post("/v1/signup") { header("Cookie", cookie); jsonBody(body) }.status)
-        assertEquals(HttpStatusCode.OK, client.post("/v1/signup") { header("Cookie", cookie); header("X-Tellex", "1"); jsonBody(body) }.status)
+        assertEquals(HttpStatusCode.OK, client.post("/v1/signup") { header("Cookie", cookie); header("X-DineX", "1"); jsonBody(body) }.status)
         assertEquals(HttpStatusCode.NotFound, client.get("/../etc/passwd").status)
+    }
+
+    /** A browser signed in before the DineX rename still carries tlx_portal and sends X-Tellex: it must keep working. */
+    @Test fun theOldCookieAndHeaderNamesStillWork() = run {
+        val otp = client.post("/v1/auth/otp") { jsonBody("""{"phone":"9876543211"}""") }.obj().s("testCode")
+        val r = client.post("/v1/auth/verify") { header("X-Tellex-Portal", "1"); jsonBody("""{"phone":"9876543211","code":"$otp"}""") }
+        assertEquals(HttpStatusCode.OK, r.status)
+        val token = r.headers["Set-Cookie"]!!.substringBefore(';').substringAfter('=')
+        assertTrue(r.headers["Set-Cookie"]!!.startsWith("dx_portal="))           // new sign-ins get the new name
+        val old = "tlx_portal=$token"
+        assertEquals(HttpStatusCode.OK, client.get("/v1/me") { header("Cookie", old) }.status)
+        val body = """{"businessName":"Old Cafe","city":"Pune","ownerName":"Old"}"""
+        assertEquals(HttpStatusCode.Forbidden, client.post("/v1/signup") { header("Cookie", old); jsonBody(body) }.status)
+        assertEquals(HttpStatusCode.OK, client.post("/v1/signup") { header("Cookie", old); header("X-Tellex", "1"); jsonBody(body) }.status)
+        // signing out clears both names
+        val out = client.post("/v1/auth/logout") { header("Cookie", old); header("X-DineX", "1") }
+        val cleared = out.headers.getAll("Set-Cookie").orEmpty().map { it.substringBefore('=') }
+        assertTrue(cleared.toString(), "dx_portal" in cleared && "tlx_portal" in cleared)
+        assertEquals(HttpStatusCode.Unauthorized, client.get("/v1/me") { header("Cookie", old) }.status)
     }
 
     @Test fun theOldTabletSyncIsGone() = run { app ->

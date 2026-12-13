@@ -187,7 +187,7 @@ class PrintJobs(private val db: Db) {
 
 /** Tell every server's live connections that [topics] changed at [outlet]. Delivered only if the transaction commits. */
 internal fun Tx.notify(outlet: UUID, vararg topics: String) {
-    one("SELECT pg_notify('tellex_live', ?)", "$outlet|${topics.joinToString(",")}") { }
+    one("SELECT pg_notify('dinex_live', ?)", "$outlet|${topics.joinToString(",")}") { }
 }
 
 /**

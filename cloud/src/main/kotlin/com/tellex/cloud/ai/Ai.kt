@@ -54,18 +54,19 @@ class AiConfig(
     val timeoutMs: Long = 90_000,
 ) {
     companion object {
-        fun fromEnv(e: Map<String, String> = System.getenv(), dev: Boolean = false): AiConfig {
-            val provider = e["TELLEX_AI_PROVIDER"]?.trim()?.lowercase().orEmpty().ifEmpty { "gemini" }
-            val key = e["TELLEX_AI_API_KEY"].orEmpty().trim()
-            val on = e["TELLEX_AI_ENABLED"]?.trim() != "0" && (key.isNotEmpty() || (provider == "fake" && dev))
+        fun fromEnv(raw: Map<String, String> = System.getenv(), dev: Boolean = false): AiConfig {
+            val e = com.tellex.cloud.Env.normalize(raw)
+            val provider = e["DINEX_AI_PROVIDER"]?.trim()?.lowercase().orEmpty().ifEmpty { "gemini" }
+            val key = e["DINEX_AI_API_KEY"].orEmpty().trim()
+            val on = e["DINEX_AI_ENABLED"]?.trim() != "0" && (key.isNotEmpty() || (provider == "fake" && dev))
             return AiConfig(
                 enabled = on, provider = provider, apiKey = key,
-                model = e["TELLEX_AI_MODEL"]?.trim()?.takeIf { it.isNotEmpty() } ?: "gemini-3.8-flash",
-                fastModel = e["TELLEX_AI_MODEL_FAST"]?.trim()?.takeIf { it.isNotEmpty() } ?: "gemini-3.5-flash-lite",
-                supportWhatsapp = e["TELLEX_SUPPORT_WHATSAPP"].orEmpty().filter { it.isDigit() }.take(15),
+                model = e["DINEX_AI_MODEL"]?.trim()?.takeIf { it.isNotEmpty() } ?: "gemini-3.8-flash",
+                fastModel = e["DINEX_AI_MODEL_FAST"]?.trim()?.takeIf { it.isNotEmpty() } ?: "gemini-3.5-flash-lite",
+                supportWhatsapp = e["DINEX_SUPPORT_WHATSAPP"].orEmpty().filter { it.isDigit() }.take(15),
                 // https only: the key travels with every request
-                baseUrl = e["TELLEX_AI_BASE_URL"]?.trim()?.trimEnd('/')?.takeIf { it.startsWith("https://") } ?: "https://generativelanguage.googleapis.com/v1beta",
-                timeoutMs = (e["TELLEX_AI_TIMEOUT_SECONDS"]?.trim()?.toLongOrNull() ?: 90L).coerceIn(15L, 300L) * 1000,
+                baseUrl = e["DINEX_AI_BASE_URL"]?.trim()?.trimEnd('/')?.takeIf { it.startsWith("https://") } ?: "https://generativelanguage.googleapis.com/v1beta",
+                timeoutMs = (e["DINEX_AI_TIMEOUT_SECONDS"]?.trim()?.toLongOrNull() ?: 90L).coerceIn(15L, 300L) * 1000,
             )
         }
     }
@@ -93,7 +94,7 @@ class Ai(private val db: Db, val cfg: AiConfig, private val provider: LlmProvide
                 !cfg.enabled -> null
                 cfg.provider == "gemini" -> GeminiProvider(cfg.apiKey, cfg.model, cfg.fastModel, cfg.baseUrl)
                 cfg.provider == "fake" -> FakeProvider { v -> FakeMove("This is a demo answer (no AI model is configured). You asked: " + (v.users.lastOrNull() ?: "").take(200)) }
-                else -> { log.error("unknown TELLEX_AI_PROVIDER ${cfg.provider}; the assistant is off"); null }
+                else -> { log.error("unknown DINEX_AI_PROVIDER ${cfg.provider}; the assistant is off"); null }
             }
             return Ai(db, cfg, provider, AiTools(db, pos, HelpIndex.load()), tenancy)
         }

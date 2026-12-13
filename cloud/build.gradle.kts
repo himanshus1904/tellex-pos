@@ -8,7 +8,7 @@ kotlin { jvmToolchain(17) }
 
 application {
     mainClass.set("com.tellex.cloud.ServerKt")
-    applicationName = "tellex-cloud"
+    applicationName = "dinex-cloud"
 }
 
 // The app's pure-Kotlin rules (GST engine, money, licence codec, messaging engine, settlement maths) are compiled
@@ -33,7 +33,7 @@ dependencies {
 
 tasks.test {
     // integration tests need a PostgreSQL; see cloud/README.md
-    environment("TELLEX_ENV", "test")
-    // CI sets TELLEX_TEST_REQUIRE_DB=1 so the database tests can never be skipped there
-    System.getenv("TELLEX_TEST_REQUIRE_DB")?.let { environment("TELLEX_TEST_REQUIRE_DB", it) }
+    environment("DINEX_ENV", "test")
+    // CI sets DINEX_TEST_REQUIRE_DB=1 (the older TELLEX_TEST_REQUIRE_DB=1 works too) so the database tests can never be skipped there
+    (System.getenv("DINEX_TEST_REQUIRE_DB") ?: System.getenv("TELLEX_TEST_REQUIRE_DB"))?.let { environment("DINEX_TEST_REQUIRE_DB", it) }
 }

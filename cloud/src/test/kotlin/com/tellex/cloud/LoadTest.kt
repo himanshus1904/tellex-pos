@@ -32,27 +32,27 @@ import kotlin.random.Random
 
 /**
  * Load test: many restaurants in a very busy service at the same moment, against a running server; afterwards the
- * database is checked for anything lost or doubled. Skipped unless TELLEX_LOADTEST_URL is set.
+ * database is checked for anything lost or doubled. Skipped unless DINEX_LOADTEST_URL is set.
  *
- * The server must run with TELLEX_ENV=test (sign-in codes come back in the answer) and TELLEX_TRUST_PROXY=1 (each
+ * The server must run with DINEX_ENV=test (sign-in codes come back in the answer) and DINEX_TRUST_PROXY=1 (each
  * restaurant gets its own address through X-Forwarded-For, as in real life). Start from an empty database.
  *
- *   TELLEX_LOADTEST_URL=http://localhost:8080 TELLEX_LOADTEST_DB_URL=jdbc:postgresql://localhost:55432/tellex_load \
- *   TELLEX_LOADTEST_OUTLETS=50 TELLEX_LOADTEST_SECONDS=180 TELLEX_LOADTEST_PACE=1.0 \
+ *   DINEX_LOADTEST_URL=http://localhost:8080 DINEX_LOADTEST_DB_URL=jdbc:postgresql://localhost:55432/tellex_load \
+ *   DINEX_LOADTEST_OUTLETS=50 DINEX_LOADTEST_SECONDS=180 DINEX_LOADTEST_PACE=1.0 \
  *   ./gradlew :cloud:test --tests 'com.tellex.cloud.LoadTest'
  *
  * Each restaurant: 16 tables, 2 waiters on phones, a counter (cashier + print station), a kitchen screen and the owner
  * watching the dashboard. PACE 1.0 is roughly five times a packed Friday dinner; 2.0 halves the think times.
  */
 class LoadTest {
-    private val env = System.getenv()
-    private val base = env["TELLEX_LOADTEST_URL"]?.trimEnd('/')
-    private val dbUrl = env["TELLEX_LOADTEST_DB_URL"]
-    private val dbUser = env["TELLEX_LOADTEST_DB_USER"] ?: "tellex"
-    private val dbPass = env["TELLEX_LOADTEST_DB_PASSWORD"] ?: "tellex"
-    private val outlets = env["TELLEX_LOADTEST_OUTLETS"]?.toIntOrNull() ?: 50
-    private val seconds = env["TELLEX_LOADTEST_SECONDS"]?.toLongOrNull() ?: 180
-    private val pace = env["TELLEX_LOADTEST_PACE"]?.toDoubleOrNull() ?: 1.0
+    private val env = Env.all
+    private val base = env["DINEX_LOADTEST_URL"]?.trimEnd('/')
+    private val dbUrl = env["DINEX_LOADTEST_DB_URL"]
+    private val dbUser = env["DINEX_LOADTEST_DB_USER"] ?: "tellex"
+    private val dbPass = env["DINEX_LOADTEST_DB_PASSWORD"] ?: "tellex"
+    private val outlets = env["DINEX_LOADTEST_OUTLETS"]?.toIntOrNull() ?: 50
+    private val seconds = env["DINEX_LOADTEST_SECONDS"]?.toLongOrNull() ?: 180
+    private val pace = env["DINEX_LOADTEST_PACE"]?.toDoubleOrNull() ?: 1.0
 
     private val http: HttpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10))
         .executor(Executors.newFixedThreadPool(32)).version(HttpClient.Version.HTTP_1_1).build()
@@ -71,7 +71,7 @@ class LoadTest {
 
     private fun call(tag: String, method: String, path: String, body: String?, ip: String, auth: String?, staff: String? = null): Res {
         val b = HttpRequest.newBuilder(URI.create(base + path)).timeout(Duration.ofSeconds(30))
-            .header("X-Forwarded-For", ip).header("X-Tellex", "1")
+            .header("X-Forwarded-For", ip).header("X-DineX", "1")
         auth?.let { b.header("Authorization", it) }
         staff?.let { b.header("X-Staff-Session", it) }
         if (body != null) b.header("Content-Type", "application/json").method(method, HttpRequest.BodyPublishers.ofString(body))
@@ -255,7 +255,7 @@ class LoadTest {
     }
 
     @Test fun manyRestaurantsAtPeak() {
-        Assume.assumeTrue("set TELLEX_LOADTEST_URL to run", base != null && dbUrl != null)
+        Assume.assumeTrue("set DINEX_LOADTEST_URL to run", base != null && dbUrl != null)
         val shops = (0 until outlets).map { Shop(it) }
         val setup = Executors.newFixedThreadPool(10)
         val t0 = System.currentTimeMillis()
@@ -313,7 +313,7 @@ class LoadTest {
         problems.take(40).forEach { out.appendLine("PROBLEM: $it") }
         if (problems.size > 40) out.appendLine("... ${problems.size - 40} more problems")
         println(out)
-        env["TELLEX_LOADTEST_REPORT"]?.let { File(it).writeText(out.toString()) }
+        env["DINEX_LOADTEST_REPORT"]?.let { File(it).writeText(out.toString()) }
 
         assertTrue("no server errors", codes.keys.none { it.endsWith(" EXC") || it.split(' ').last().startsWith("5") })
         assertTrue("problems:\n" + problems.joinToString("\n"), problems.isEmpty())

@@ -469,7 +469,7 @@ class Tenancy(private val db: Db, private val cfg: CloudConfig) {
         requireAdmin(me)
         val phone = Phone.normalize(phoneRaw) ?: throw bad("Enter a valid 10-digit mobile number.")
         if (phone == me.phone) throw bad("You cannot remove yourself.")
-        if (phone in cfg.adminPhones) throw bad("This admin is set on the server (TELLEX_ADMIN_PHONES) and cannot be removed here.")
+        if (phone in cfg.adminPhones) throw bad("This admin is set on the server (DINEX_ADMIN_PHONES) and cannot be removed here.")
         db.tx(Scope.SYSTEM) {
             if (update("UPDATE platform_admins SET active = false WHERE phone = ? AND active", phone) == 0) throw notFound("Admin not found.")
             audit(me.id, null, "ADMIN_REMOVE", Phone.mask(phone), ip)

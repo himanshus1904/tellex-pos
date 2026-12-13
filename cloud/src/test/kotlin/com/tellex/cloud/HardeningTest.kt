@@ -61,20 +61,20 @@ class HardeningTest {
     }
 
     @Test fun testModeNeverRunsOnAPublicAddress() {
-        val base = mapOf("TELLEX_DB_URL" to "jdbc:postgresql://db/tellex", "TELLEX_DB_USER" to "tellex")
-        assertTrue(runCatching { CloudConfig.fromEnv(base + mapOf("TELLEX_ENV" to "test", "TELLEX_PUBLIC_URL" to "https://api.example.in")) }.isFailure)
-        assertTrue(runCatching { CloudConfig.fromEnv(base + mapOf("TELLEX_ENV" to "dev", "TELLEX_PUBLIC_URL" to "https://localhost.evil.in")) }.isFailure)
-        assertEquals("test", CloudConfig.fromEnv(base + mapOf("TELLEX_ENV" to "test", "TELLEX_PUBLIC_URL" to "http://localhost:8080")).env)
+        val base = mapOf("DINEX_DB_URL" to "jdbc:postgresql://db/tellex", "DINEX_DB_USER" to "tellex")
+        assertTrue(runCatching { CloudConfig.fromEnv(base + mapOf("DINEX_ENV" to "test", "DINEX_PUBLIC_URL" to "https://api.example.in")) }.isFailure)
+        assertTrue(runCatching { CloudConfig.fromEnv(base + mapOf("DINEX_ENV" to "dev", "DINEX_PUBLIC_URL" to "https://localhost.evil.in")) }.isFailure)
+        assertEquals("test", CloudConfig.fromEnv(base + mapOf("DINEX_ENV" to "test", "DINEX_PUBLIC_URL" to "http://localhost:8080")).env)
         // phone lists are read in any format people type
-        val listed = CloudConfig.fromEnv(base + mapOf("TELLEX_ENV" to "test", "TELLEX_ADMIN_PHONES" to "+91 98765 43210, 09123456789", "TELLEX_TEST_PHONES" to "919876500000"))
+        val listed = CloudConfig.fromEnv(base + mapOf("DINEX_ENV" to "test", "DINEX_ADMIN_PHONES" to "+91 98765 43210, 09123456789", "DINEX_TEST_PHONES" to "919876500000"))
         assertEquals(setOf("9876543210", "9123456789"), listed.adminPhones); assertEquals(setOf("9876500000"), listed.testPhones)
         // a test server on the internet is "staging": allowed, but with real keys, and its test tools are on
-        val pepper = mapOf("TELLEX_PEPPER" to "p".repeat(40), "TELLEX_PUBLIC_URL" to "https://tellex-api.example.app")
-        assertTrue(runCatching { CloudConfig.fromEnv(base + mapOf("TELLEX_ENV" to "staging", "TELLEX_PUBLIC_URL" to "https://tellex-api.example.app")) }.isFailure)
-        val staging = CloudConfig.fromEnv(base + pepper + mapOf("TELLEX_ENV" to "staging"))
+        val pepper = mapOf("DINEX_PEPPER" to "p".repeat(40), "DINEX_PUBLIC_URL" to "https://tellex-api.example.app")
+        assertTrue(runCatching { CloudConfig.fromEnv(base + mapOf("DINEX_ENV" to "staging", "DINEX_PUBLIC_URL" to "https://tellex-api.example.app")) }.isFailure)
+        val staging = CloudConfig.fromEnv(base + pepper + mapOf("DINEX_ENV" to "staging"))
         assertTrue(staging.staging && staging.testServer && !staging.dev)
         assertFalse(CloudConfig.fromEnv(base + pepper).testServer)
-        assertTrue("a typo is not quietly production or test", runCatching { CloudConfig.fromEnv(base + pepper + mapOf("TELLEX_ENV" to "stage")) }.isFailure)
+        assertTrue("a typo is not quietly production or test", runCatching { CloudConfig.fromEnv(base + pepper + mapOf("DINEX_ENV" to "stage")) }.isFailure)
     }
 
     @Test fun aDeviceKeepsOnlyItsNewestLiveSockets() {

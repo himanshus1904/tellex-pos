@@ -13,46 +13,46 @@ import java.util.Base64
 
 /** Settings a hosted server gets from its environment: the database address, the database user's rights, the secret key. */
 class DeployConfigTest {
-    private val base = mapOf("TELLEX_ENV" to "test")
+    private val base = mapOf("DINEX_ENV" to "test")
 
     private fun failure(block: () -> Unit): String = try { block(); fail("should have been refused"); "" } catch (e: IllegalStateException) { e.message.orEmpty() } catch (e: IllegalArgumentException) { e.message.orEmpty() }
 
     @Test fun aManagedHostsPostgresAddressIsRead() {
-        val c = CloudConfig.fromEnv(base + ("TELLEX_DB_URL" to "postgresql://tellex_app:s3cret@dpg-abc123-a:5432/tellex"))
+        val c = CloudConfig.fromEnv(base + ("DINEX_DB_URL" to "postgresql://tellex_app:s3cret@dpg-abc123-a:5432/tellex"))
         assertEquals("jdbc:postgresql://dpg-abc123-a:5432/tellex", c.dbUrl)
         assertEquals("tellex_app", c.dbUser)
         assertEquals("s3cret", c.dbPassword)
         // "postgres://", no port (5432), and a query that must survive
-        val d = CloudConfig.fromEnv(base + ("TELLEX_DB_URL" to "postgres://u:p@db.example.com/app?sslmode=require"))
+        val d = CloudConfig.fromEnv(base + ("DINEX_DB_URL" to "postgres://u:p@db.example.com/app?sslmode=require"))
         assertEquals("jdbc:postgresql://db.example.com:5432/app?sslmode=require", d.dbUrl)
         // IPv6 host
-        assertEquals("jdbc:postgresql://[::1]:6543/app", CloudConfig.fromEnv(base + ("TELLEX_DB_URL" to "postgres://u:p@[::1]:6543/app")).dbUrl)
+        assertEquals("jdbc:postgresql://[::1]:6543/app", CloudConfig.fromEnv(base + ("DINEX_DB_URL" to "postgres://u:p@[::1]:6543/app")).dbUrl)
     }
 
     @Test fun aPasswordWithSpecialCharactersSurvives() {
         // @ / : % + and a space, as a host would percent-encode them
         val pw = "p@ss/w:rd%+ x"
         val enc = java.net.URLEncoder.encode(pw, "UTF-8").replace("+", "%20").replace("%2B", "%2B")
-        val c = CloudConfig.fromEnv(base + ("TELLEX_DB_URL" to "postgres://us%40er:$enc@h.example:5432/db"))
+        val c = CloudConfig.fromEnv(base + ("DINEX_DB_URL" to "postgres://us%40er:$enc@h.example:5432/db"))
         assertEquals("us@er", c.dbUser)
         assertEquals(pw, c.dbPassword)
         assertEquals("jdbc:postgresql://h.example:5432/db", c.dbUrl)
     }
 
     @Test fun theJdbcFormStillWorksAndExplicitCredentialsWin() {
-        val c = CloudConfig.fromEnv(base + mapOf("TELLEX_DB_URL" to "jdbc:postgresql://localhost:55432/x", "TELLEX_DB_USER" to "tellex", "TELLEX_DB_PASSWORD" to "tellex"))
+        val c = CloudConfig.fromEnv(base + mapOf("DINEX_DB_URL" to "jdbc:postgresql://localhost:55432/x", "DINEX_DB_USER" to "tellex", "DINEX_DB_PASSWORD" to "tellex"))
         assertEquals("jdbc:postgresql://localhost:55432/x", c.dbUrl); assertEquals("tellex", c.dbUser); assertEquals("tellex", c.dbPassword)
         // variables override what the address carries
-        val d = CloudConfig.fromEnv(base + mapOf("TELLEX_DB_URL" to "postgres://a:b@h:5432/db", "TELLEX_DB_USER" to "other", "TELLEX_DB_PASSWORD" to "pw2"))
+        val d = CloudConfig.fromEnv(base + mapOf("DINEX_DB_URL" to "postgres://a:b@h:5432/db", "DINEX_DB_USER" to "other", "DINEX_DB_PASSWORD" to "pw2"))
         assertEquals("other", d.dbUser); assertEquals("pw2", d.dbPassword)
         // the JDBC form still needs a user
-        assertTrue(failure { CloudConfig.fromEnv(base + ("TELLEX_DB_URL" to "jdbc:postgresql://localhost/x")) }.contains("TELLEX_DB_USER"))
+        assertTrue(failure { CloudConfig.fromEnv(base + ("DINEX_DB_URL" to "jdbc:postgresql://localhost/x")) }.contains("DINEX_DB_USER"))
     }
 
     @Test fun aBadAddressIsRefusedWithoutRepeatingThePassword() {
         for (bad in listOf("mysql://u:TopSecret99@h/db", "postgres://u:TopSecret99@/db", "postgres://u:TopSecret99@h:5432", "postgres://u:TopSecret99@h:5432/a/b", "postgres://u:Top Secret99@h/db", "localhost:5432/db")) {
-            val msg = failure { CloudConfig.fromEnv(base + ("TELLEX_DB_URL" to bad)) }
-            assertTrue("$bad -> $msg", msg.contains("TELLEX_DB_URL must look like"))
+            val msg = failure { CloudConfig.fromEnv(base + ("DINEX_DB_URL" to bad)) }
+            assertTrue("$bad -> $msg", msg.contains("DINEX_DB_URL must look like"))
             assertFalse("the password must not appear in: $msg", msg.contains("TopSecret99"))
         }
     }

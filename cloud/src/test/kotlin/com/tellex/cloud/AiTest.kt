@@ -80,7 +80,7 @@ class AiTest {
         DriverManager.getConnection(PosTest.url, PosTest.user, PosTest.pass).use { c -> c.createStatement().use { it.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public;") } }
         val app = if (provider != null) CloudApp(cfg(), provider, aiCfg) else CloudApp(cfg(), aiConfig = aiCfg ?: AiConfig(enabled = false))
         app.db.migrate()
-        try { testApplication { application { tellex(app) }; block(app) } } finally { app.db.close() }
+        try { testApplication { application { dinex(app) }; block(app) } } finally { app.db.close() }
     }
 
     private fun HttpRequestBuilder.jsonBody(s: String) { contentType(ContentType.Application.Json); setBody(s) }
@@ -220,7 +220,7 @@ class AiTest {
         val r = ask(s.biz, "hello")
         assertEquals(HttpStatusCode.ServiceUnavailable, r.status); assertEquals("AI_OFF", r.obj().s("code"))
         val otp = client.post("/v1/auth/otp") { jsonBody("""{"phone":"9876543210"}""") }.obj().s("testCode")
-        val cookie = client.post("/v1/auth/verify") { header("X-Tellex-Portal", "1"); jsonBody("""{"phone":"9876543210","code":"$otp","name":"Owner"}""") }.headers["Set-Cookie"]!!.substringBefore(';')
+        val cookie = client.post("/v1/auth/verify") { header("X-DineX-Portal", "1"); jsonBody("""{"phone":"9876543210","code":"$otp","name":"Owner"}""") }.headers["Set-Cookie"]!!.substringBefore(';')
         assertEquals(HttpStatusCode.Forbidden, client.post("/v1/businesses/${s.biz}/ai/chat") { header("Cookie", cookie); jsonBody("""{"message":"hi"}""") }.status)
     }
 

@@ -44,9 +44,9 @@ import java.util.UUID
 /** The restaurant's colour: the derivation (readability is a rule, not a hope), the owner-only routes, and who gets told. */
 class ThemeTest {
     companion object {
-        val url = System.getenv("TELLEX_TEST_DB_URL") ?: "jdbc:postgresql://localhost:55432/tellex_test"
-        val user = System.getenv("TELLEX_TEST_DB_USER") ?: "tellex"
-        val pass = System.getenv("TELLEX_TEST_DB_PASSWORD") ?: "tellex"
+        val url = Env.get("DINEX_TEST_DB_URL") ?: "jdbc:postgresql://localhost:55432/tellex_test"
+        val user = Env.get("DINEX_TEST_DB_USER") ?: "tellex"
+        val pass = Env.get("DINEX_TEST_DB_PASSWORD") ?: "tellex"
         var available = false
         const val ADMIN = "9000000001"
         private val HEX = Regex("^#[0-9A-F]{6}$")
@@ -141,7 +141,7 @@ class ThemeTest {
         assertEquals("every server field has a CSS variable, in the same order", fields, Theme.cssVariables.keys.toList())
 
         val css = listOf("../web/src/styles/tokens.css", "web/src/styles/tokens.css").map(::File).firstOrNull { it.exists() }
-        if (css == null) { if (System.getenv("TELLEX_TEST_REQUIRE_DB") == "1") throw AssertionError("web/src/styles/tokens.css not found"); return }
+        if (css == null) { if (Env.get("DINEX_TEST_REQUIRE_DB") == "1") throw AssertionError("web/src/styles/tokens.css not found"); return }
         val src = css.readText().replace(Regex("/\\*.*?\\*/", RegexOption.DOT_MATCHES_ALL), "")
         val declared = Regex("(--[a-z0-9-]+)\\s*:\\s*([^;]+);").findAll(src).associate { it.groupValues[1] to it.groupValues[2].trim().uppercase() }
         // the brand family in the token file is exactly the server's list, with the default's values
@@ -168,7 +168,7 @@ class ThemeTest {
         tokens.clear()
         val app = CloudApp(cfg())
         app.db.migrate()
-        try { testApplication { application { tellex(app) }; block(app) } } finally { app.db.close() }
+        try { testApplication { application { dinex(app) }; block(app) } } finally { app.db.close() }
     }
 
     private fun HttpRequestBuilder.jsonBody(s: String) { contentType(ContentType.Application.Json); setBody(s) }

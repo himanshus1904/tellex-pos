@@ -35,9 +35,9 @@ import java.util.UUID
 /** v3 tenancy: sign-up, Tellex-created restaurants, staff with PINs, registered devices, approvals, isolation. Real PostgreSQL. */
 class TenancyTest {
     companion object {
-        val url = System.getenv("TELLEX_TEST_DB_URL") ?: "jdbc:postgresql://localhost:55432/tellex_test"
-        val user = System.getenv("TELLEX_TEST_DB_USER") ?: "tellex"
-        val pass = System.getenv("TELLEX_TEST_DB_PASSWORD") ?: "tellex"
+        val url = Env.get("DINEX_TEST_DB_URL") ?: "jdbc:postgresql://localhost:55432/tellex_test"
+        val user = Env.get("DINEX_TEST_DB_USER") ?: "tellex"
+        val pass = Env.get("DINEX_TEST_DB_PASSWORD") ?: "tellex"
         var available = false
         const val ADMIN = "9000000001"
         const val WEB = "https://app.example.in"
@@ -56,7 +56,7 @@ class TenancyTest {
         tokens.clear()
         val app = CloudApp(cfg())
         app.db.migrate()
-        try { testApplication { application { tellex(app) }; block(app) } } finally { app.db.close() }
+        try { testApplication { application { dinex(app) }; block(app) } } finally { app.db.close() }
     }
 
     /** Direct SQL as Tellex admin (row-level security is forced even for the table owner). */
@@ -291,11 +291,11 @@ class TenancyTest {
         assertNull(other.headers["Access-Control-Allow-Origin"])
         // cookie sign-in from the website; writes need the safety header, and only from the allowed website
         val otp = client.post("/v1/auth/otp") { jsonBody("""{"phone":"9811111111"}""") }.obj().s("testCode")
-        val v = client.post("/v1/auth/verify") { header("X-Tellex-Portal", "1"); jsonBody("""{"phone":"9811111111","code":"$otp"}""") }
+        val v = client.post("/v1/auth/verify") { header("X-DineX-Portal", "1"); jsonBody("""{"phone":"9811111111","code":"$otp"}""") }
         val cookie = v.headers["Set-Cookie"]!!.substringBefore(';')
         assertEquals(HttpStatusCode.Forbidden, client.post("/v1/signup") { header("Cookie", cookie); header("Origin", WEB); jsonBody("""{"businessName":"Cafe"}""") }.status)
-        assertEquals(HttpStatusCode.Forbidden, client.post("/v1/signup") { header("Cookie", cookie); header("X-Tellex", "1"); header("Origin", "https://evil.example.com"); jsonBody("""{"businessName":"Cafe"}""") }.status)
-        assertEquals(HttpStatusCode.OK, client.post("/v1/signup") { header("Cookie", cookie); header("X-Tellex", "1"); header("Origin", WEB); jsonBody("""{"businessName":"Cafe"}""") }.status)
+        assertEquals(HttpStatusCode.Forbidden, client.post("/v1/signup") { header("Cookie", cookie); header("X-DineX", "1"); header("Origin", "https://evil.example.com"); jsonBody("""{"businessName":"Cafe"}""") }.status)
+        assertEquals(HttpStatusCode.OK, client.post("/v1/signup") { header("Cookie", cookie); header("X-DineX", "1"); header("Origin", WEB); jsonBody("""{"businessName":"Cafe"}""") }.status)
     }
 
     private inline fun assertFails(block: () -> Unit) {

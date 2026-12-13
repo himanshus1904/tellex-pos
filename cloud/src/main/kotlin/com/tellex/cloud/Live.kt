@@ -13,7 +13,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Live screen updates. Business transactions call pg_notify('tellex_live', "<outlet>|topic,topic"); every server
+ * Live screen updates. Business transactions call pg_notify('dinex_live', "<outlet>|topic,topic"); every server
  * listens on its own connection and pings the screens of that outlet connected to it. Screens then re-read what
  * they show. Pings carry no data, so a missed ping costs only freshness (screens also refresh on reconnect).
  */
@@ -22,8 +22,8 @@ class LiveHub {
         const val PER_DEVICE = 3
         const val PER_ACCOUNT = 30
         /** Inside a transaction: close this device's / account's live sockets on every server once it commits. */
-        fun Tx.cutOffDevice(device: UUID) = one("SELECT pg_notify('tellex_live', ?)", "revoke|$device") { true }
-        fun Tx.cutOffAccount(account: UUID) = one("SELECT pg_notify('tellex_live', ?)", "account|$account") { true }
+        fun Tx.cutOffDevice(device: UUID) = one("SELECT pg_notify('dinex_live', ?)", "revoke|$device") { true }
+        fun Tx.cutOffAccount(account: UUID) = one("SELECT pg_notify('dinex_live', ?)", "account|$account") { true }
     }
 
     /** One connected screen. [deviceId] is set for registered devices, so revoking the device closes it at once. */
@@ -80,7 +80,7 @@ class LiveHub {
         while (isActive) {
             try {
                 DriverManager.getConnection(cfg.dbUrl, cfg.dbUser, cfg.dbPassword).use { c ->
-                    c.createStatement().use { it.execute("LISTEN tellex_live") }
+                    c.createStatement().use { it.execute("LISTEN dinex_live") }
                     val pg = c.unwrap(PGConnection::class.java)
                     backoff = 1_000L
                     log.info("live: listening")

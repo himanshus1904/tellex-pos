@@ -24,12 +24,12 @@ npm run typecheck && npm test && npm run build
    A `*.vercel.app` address works only for preview builds that do not sign in.
 3. Add the custom domain `app.<your-domain>` in Vercel.
 4. On the API server, set:
-   - `TELLEX_WEB_URL=https://app.<your-domain>`, which allows the website to call the API with cookies;
-   - `TELLEX_PUBLIC_URL`.
+   - `DINEX_WEB_URL=https://app.<your-domain>`, which allows the website to call the API with cookies;
+   - `DINEX_PUBLIC_URL`.
 
 ## Test server without a domain
 
-Until there is a domain, the website can run on its free `*.vercel.app` address against a **test server** (an API started with `TELLEX_ENV=staging`). The website then:
+Until there is a domain, the website can run on its free `*.vercel.app` address against a **test server** (an API started with `DINEX_ENV=staging`). The website then:
 - sends its API calls to its own address, and Vercel passes them on to the API. The sign-in cookie therefore belongs to the website's own address and works;
 - opens live updates straight to the API with a one-use 30-second pass (`POST /v1/live/ticket`), because Vercel cannot pass on live connections.
 
@@ -42,11 +42,11 @@ Steps, once the API has an address (for example `https://tellex-api.example.app`
 
    Then redeploy.
 3. On the API, set:
-   - `TELLEX_ENV=staging`;
-   - `TELLEX_TEST_PHONES` to the testers' mobile numbers (only they, and DineX admins, can sign in);
-   - `TELLEX_WEB_URL` to the Vercel address;
-   - `TELLEX_PUBLIC_URL` to the API address;
-   - real `TELLEX_PEPPER` and `TELLEX_SECRET_KEY`.
+   - `DINEX_ENV=staging`;
+   - `DINEX_TEST_PHONES` to the testers' mobile numbers (only they, and DineX admins, can sign in);
+   - `DINEX_WEB_URL` to the Vercel address;
+   - `DINEX_PUBLIC_URL` to the API address;
+   - real `DINEX_PEPPER` and `DINEX_SECRET_KEY`.
 
 What a test server does differently:
 - Without an SMS provider, the sign-in code is shown on screen.
@@ -56,4 +56,4 @@ What a test server does differently:
 Never use a test server for real restaurants: sign-in codes are shown on screen, so anyone who knows a tester's number could sign in as them. When the domain is ready:
 1. Remove the rewrite and `VITE_LIVE_URL`.
 2. Set `VITE_API_URL` to `https://api.<your-domain>`.
-3. Set `TELLEX_ENV=prod` with an SMS provider.
+3. Set `DINEX_ENV=prod` with an SMS provider.

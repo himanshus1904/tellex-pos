@@ -29,7 +29,7 @@ class LimiterTest {
         routing { get("/k") { call.respondText(call.limitKey(trustProxy = false)) } }
         val a = client.get("/k") { header("Authorization", "Device token-of-counter-a") }.bodyAsText()
         val b = client.get("/k") { header("Authorization", "Device token-of-counter-b") }.bodyAsText()
-        val c = client.get("/k") { header("Cookie", "tlx_portal=session-c") }.bodyAsText()
+        val c = client.get("/k") { header("Cookie", "dx_portal=session-c") }.bodyAsText()
         val anon = client.get("/k").bodyAsText()
         assertNotEquals(a, b); assertNotEquals(a, c)
         assertTrue(a.startsWith("c:")); assertTrue(anon.startsWith("ip:"))

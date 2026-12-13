@@ -61,7 +61,7 @@ class OnlineTest {
             calls += "${r.method} ${r.url.substringAfter("example.test")} ${r.body?.let { String(it) }.orEmpty()}"
             HttpResponse(code, "{}")
         }
-        try { testApplication { application { tellex(app) }; block(app) } } finally { app.db.close() }
+        try { testApplication { application { dinex(app) }; block(app) } } finally { app.db.close() }
     }
 
     private fun HttpRequestBuilder.jsonBody(s: String) { contentType(ContentType.Application.Json); setBody(s) }
@@ -122,7 +122,7 @@ class OnlineTest {
         """{"platform":"$platform","externalId":"$ext","integratorId":"UP-$ext","customerName":"Asha","customerPhone":"+91 98765 43210","address":"12 MG Road","items":$items,"subtotal":83500,"total":87675}"""
 
     private suspend fun ApplicationTestBuilder.hook(s: Shop, body: String, token: String = s.hook, provider: String = "generic"): KResponse =
-        client.post("/v1/hooks/$provider/${s.outlet}") { header("X-Tellex-Token", token); jsonBody(body) }
+        client.post("/v1/hooks/$provider/${s.outlet}") { header("X-DineX-Token", token); jsonBody(body) }
 
     private suspend fun ApplicationTestBuilder.aggId(app: CloudApp, ext: String): Long =
         app.db.tx(Scope.SYSTEM) { one("SELECT id FROM agg_orders WHERE external_id = ?", ext) { it.getLong(1) }!! }

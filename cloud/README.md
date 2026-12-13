@@ -19,37 +19,37 @@ It compiles the app's pure-Kotlin rules as shared source: `core`, `integrations`
 
 ```
 ./gradlew :cloud:installDist
-cloud/build/install/tellex-cloud/bin/tellex-cloud
+cloud/build/install/dinex-cloud/bin/dinex-cloud
 ```
 
 Migrations in `src/main/resources/db/V*.sql` are applied on start, once each, under an advisory lock (safe with several servers).
 
 | Variable | Required | Meaning |
 |---|---|---|
-| `TELLEX_DB_URL`, `TELLEX_DB_USER`, `TELLEX_DB_PASSWORD` | yes | PostgreSQL, as `jdbc:postgresql://host:5432/db` or the `postgres://user:password@host:5432/db` form that managed hosts hand out (the user and password inside it are used unless the two variables are set). Use a **non-superuser** role without `BYPASSRLS`, so row-level security applies; a `prod` or `staging` server refuses to start otherwise. A table owner is fine, because the tables are `FORCE`d. |
-| `TELLEX_PEPPER` | prod | At least 32 random characters. Mixed into OTP and token hashes. |
-| `TELLEX_SECRET_KEY` | prod | 32 bytes, base64. Encrypts integrator API secrets at rest. **Losing it means restaurants re-enter their integrator keys.** |
-| `TELLEX_ENV` | | `prod` (default). `staging`: a test server on the internet (real keys required; without an SMS provider the sign-in code is shown on screen; the website shows "Test server"; the Test integrator sends pretend online orders). Without an SMS provider it needs `TELLEX_TEST_PHONES` (comma-separated testers' mobiles; DineX admins are always allowed) and refuses everyone else. **Never use a staging server for real restaurants.** `dev` / `test`: this computer only (a public `TELLEX_PUBLIC_URL` is refused). |
-| `TELLEX_PUBLIC_URL` | | Public https address of this API (e.g. `https://api.example.in`), used in webhook and bill links. |
-| `TELLEX_WEB_URL` | yes for the website | Address of the website (e.g. `https://app.example.in`). Allowed to call the API with cookies, and used in device-registration links. |
-| `TELLEX_WEB_ORIGINS` | | Other website addresses allowed to call the API with cookies, comma separated (e.g. a staging site). `https://` only, plus `http://localhost…` for development. |
-| `TELLEX_ADMIN_PHONES` | | Comma-separated mobiles of DineX staff who see the admin console. |
-| `TELLEX_OTP_PROFILE`, `TELLEX_OTP_KEY`, `TELLEX_OTP_SENDER`, `TELLEX_OTP_ENTITY`, `TELLEX_OTP_TEMPLATE_ID`, `TELLEX_OTP_TEXT` | prod | SMS connection for login codes (an `HttpProfile` as JSON) and its DLT template (`{otp}`). |
-| `TELLEX_ALERT_TEXT`, `TELLEX_ALERT_TEMPLATE_ID` | | DLT template (`{outlet}`) for "outlet not uploading" owner alerts. |
-| `TELLEX_ALERT_<KIND>_TEXT`, `TELLEX_ALERT_<KIND>_TEMPLATE_ID` | | Same for `ORDER_WAITING` and `CHANNEL_FAILED`. |
-| `TELLEX_TRUST_PROXY` | | `1` behind a load balancer or Caddy: the client IP comes from `X-Forwarded-For`. The Docker image sets it. |
-| `TELLEX_AI_API_KEY` | for AI | Gemini API key (paid tier). Without it the AI Assistant is off everywhere (503 `AI_OFF`). |
-| `TELLEX_AI_PROVIDER` | | `gemini` (default). `fake` is a scripted model for demos, allowed only with `TELLEX_ENV=dev`. |
-| `TELLEX_AI_MODEL`, `TELLEX_AI_MODEL_FAST` | | Main model (default `gemini-3.8-flash`) and helper model (default `gemini-3.5-flash-lite`). |
-| `TELLEX_AI_ENABLED` | | `0` switches the assistant off for everyone (kill switch). |
-| `TELLEX_AI_TIMEOUT_SECONDS` | | Longest one answer may take (default 90, 15–300). |
-| `TELLEX_AI_BASE_URL` | | Model API address (https only; default Google's). |
-| `TELLEX_SUPPORT_WHATSAPP` | | Account Manager WhatsApp number offered in the chat when the assistant cannot help. |
-| `TELLEX_TEST_PHONES` | staging | Mobiles allowed to sign in on a test server whose codes are shown on screen. |
-| `TELLEX_PROXY_HOPS` | | Proxies in front of the API that add to `X-Forwarded-For` (default 1, Caddy). The client IP is read that many entries from the right, so a client cannot forge it. |
-| `TELLEX_DB_POOL` | | Database connections per server (default 16, 4–200). Keep servers × pool below the database's connection limit. |
-| `TELLEX_OTP_HOURLY_MAX` | | Sign-in codes sent per hour across everyone (default 3000). A guard against SMS cost abuse; one number gets at most 12 a day. |
-| `TELLEX_OUTBOUND_ALLOW_PRIVATE` | | `1` lets restaurant-entered addresses (SMS, integrator) reach private networks. Leave unset in production: calls go only to the public internet over https. |
+| `DINEX_DB_URL`, `DINEX_DB_USER`, `DINEX_DB_PASSWORD` | yes | PostgreSQL, as `jdbc:postgresql://host:5432/db` or the `postgres://user:password@host:5432/db` form that managed hosts hand out (the user and password inside it are used unless the two variables are set). Use a **non-superuser** role without `BYPASSRLS`, so row-level security applies; a `prod` or `staging` server refuses to start otherwise. A table owner is fine, because the tables are `FORCE`d. |
+| `DINEX_PEPPER` | prod | At least 32 random characters. Mixed into OTP and token hashes. |
+| `DINEX_SECRET_KEY` | prod | 32 bytes, base64. Encrypts integrator API secrets at rest. **Losing it means restaurants re-enter their integrator keys.** |
+| `DINEX_ENV` | | `prod` (default). `staging`: a test server on the internet (real keys required; without an SMS provider the sign-in code is shown on screen; the website shows "Test server"; the Test integrator sends pretend online orders). Without an SMS provider it needs `DINEX_TEST_PHONES` (comma-separated testers' mobiles; DineX admins are always allowed) and refuses everyone else. **Never use a staging server for real restaurants.** `dev` / `test`: this computer only (a public `DINEX_PUBLIC_URL` is refused). |
+| `DINEX_PUBLIC_URL` | | Public https address of this API (e.g. `https://api.example.in`), used in webhook and bill links. |
+| `DINEX_WEB_URL` | yes for the website | Address of the website (e.g. `https://app.example.in`). Allowed to call the API with cookies, and used in device-registration links. |
+| `DINEX_WEB_ORIGINS` | | Other website addresses allowed to call the API with cookies, comma separated (e.g. a staging site). `https://` only, plus `http://localhost…` for development. |
+| `DINEX_ADMIN_PHONES` | | Comma-separated mobiles of DineX staff who see the admin console. |
+| `DINEX_OTP_PROFILE`, `DINEX_OTP_KEY`, `DINEX_OTP_SENDER`, `DINEX_OTP_ENTITY`, `DINEX_OTP_TEMPLATE_ID`, `DINEX_OTP_TEXT` | prod | SMS connection for login codes (an `HttpProfile` as JSON) and its DLT template (`{otp}`). |
+| `DINEX_ALERT_TEXT`, `DINEX_ALERT_TEMPLATE_ID` | | DLT template (`{outlet}`) for "outlet not uploading" owner alerts. |
+| `DINEX_ALERT_<KIND>_TEXT`, `DINEX_ALERT_<KIND>_TEMPLATE_ID` | | Same for `ORDER_WAITING` and `CHANNEL_FAILED`. |
+| `DINEX_TRUST_PROXY` | | `1` behind a load balancer or Caddy: the client IP comes from `X-Forwarded-For`. The Docker image sets it. |
+| `DINEX_AI_API_KEY` | for AI | Gemini API key (paid tier). Without it the AI Assistant is off everywhere (503 `AI_OFF`). |
+| `DINEX_AI_PROVIDER` | | `gemini` (default). `fake` is a scripted model for demos, allowed only with `DINEX_ENV=dev`. |
+| `DINEX_AI_MODEL`, `DINEX_AI_MODEL_FAST` | | Main model (default `gemini-3.8-flash`) and helper model (default `gemini-3.5-flash-lite`). |
+| `DINEX_AI_ENABLED` | | `0` switches the assistant off for everyone (kill switch). |
+| `DINEX_AI_TIMEOUT_SECONDS` | | Longest one answer may take (default 90, 15–300). |
+| `DINEX_AI_BASE_URL` | | Model API address (https only; default Google's). |
+| `DINEX_SUPPORT_WHATSAPP` | | Account Manager WhatsApp number offered in the chat when the assistant cannot help. |
+| `DINEX_TEST_PHONES` | staging | Mobiles allowed to sign in on a test server whose codes are shown on screen. |
+| `DINEX_PROXY_HOPS` | | Proxies in front of the API that add to `X-Forwarded-For` (default 1, Caddy). The client IP is read that many entries from the right, so a client cannot forge it. |
+| `DINEX_DB_POOL` | | Database connections per server (default 16, 4–200). Keep servers × pool below the database's connection limit. |
+| `DINEX_OTP_HOURLY_MAX` | | Sign-in codes sent per hour across everyone (default 3000). A guard against SMS cost abuse; one number gets at most 12 a day. |
+| `DINEX_OUTBOUND_ALLOW_PRIVATE` | | `1` lets restaurant-entered addresses (SMS, integrator) reach private networks. Leave unset in production: calls go only to the public internet over https. |
 | `PORT` | | Default 8080. |
 
 Without an alert template, alerts are only logged and audited.
@@ -63,7 +63,7 @@ cp deploy/.env.example deploy/.env      # fill in; never commit it
 docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
 ```
 
-`deploy/docker-compose.yml` runs the API, PostgreSQL 16, Caddy (automatic HTTPS for `API_DOMAIN`) and the backup service. The API connects as `tellex_app`, a role without bypass rights, so row-level security always applies. With a managed PostgreSQL, delete the `db` service, create the same role there and set `TELLEX_DB_URL` (and use the provider's point-in-time backups as well).
+`deploy/docker-compose.yml` runs the API, PostgreSQL 16, Caddy (automatic HTTPS for `API_DOMAIN`) and the backup service. The API connects as `tellex_app`, a role without bypass rights, so row-level security always applies. With a managed PostgreSQL, delete the `db` service, create the same role there and set `DINEX_DB_URL` (and use the provider's point-in-time backups as well).
 
 ### Backups
 
@@ -76,26 +76,26 @@ The backup service (`deploy/backup.Dockerfile`, `deploy/backup.sh`) runs `pg_dum
 
 Point the `api.` DNS record at the server before the first start, so Caddy can get the certificate. Health check: `GET /healthz` answers `ok`.
 
-The image alone: `docker build -f cloud/Dockerfile -t tellex-cloud .` from the repository root (it builds with `TELLEX_CLOUD_ONLY=1`, which leaves the Android app out of the Gradle build).
+The image alone: `docker build -f cloud/Dockerfile -t dinex-cloud .` from the repository root (it builds with `DINEX_CLOUD_ONLY=1`, which leaves the Android app out of the Gradle build).
 
 ## Test server on Render
 
 `render.yaml` describes a test (staging) server: the API as a Docker service and a PostgreSQL 16 database, both in Singapore, which is the closest Render region to India. It needs no domain and no SMS provider.
 
-1. In the Render dashboard choose **New → Blueprint**, pick this repository and fill the values it asks for: `TELLEX_TEST_PHONES` (the testers' mobiles; the server will not start with none), `TELLEX_ADMIN_PHONES`, `TELLEX_WEB_URL` (the website's address) and `TELLEX_PUBLIC_URL` (type any https address for now).
-2. After the first deploy, Render shows the service's own `https://….onrender.com` address (it can carry a random suffix). Set `TELLEX_PUBLIC_URL` to it and redeploy.
+1. In the Render dashboard choose **New → Blueprint**, pick this repository and fill the values it asks for: `DINEX_TEST_PHONES` (the testers' mobiles; the server will not start with none), `DINEX_ADMIN_PHONES`, `DINEX_WEB_URL` (the website's address) and `DINEX_PUBLIC_URL` (type any https address for now).
+2. After the first deploy, Render shows the service's own `https://….onrender.com` address (it can carry a random suffix). Set `DINEX_PUBLIC_URL` to it and redeploy.
 3. Point the website at it as described in `web/README.md`, "Test server without a domain".
 
-Render generates `TELLEX_PEPPER` and `TELLEX_SECRET_KEY` itself, so they never appear in the repository. Do not delete and re-create the service: a new secret key could not open the integrator keys saved under the old one.
+Render generates `DINEX_PEPPER` and `DINEX_SECRET_KEY` itself, so they never appear in the repository. Do not delete and re-create the service: a new secret key could not open the integrator keys saved under the old one.
 Use a paid instance for the server, never a free one: a free server sleeps when idle, which would stop live screens and background jobs. The database is Render's free one, which holds 1 GB and is **deleted 30 days after it is created** (a 14-day grace period lets you upgrade it): fine for a short test, but for longer testing change its plan to a paid one in the dashboard before it expires. The database is private; to open it from a computer, add that computer's address under the database's **Access Control**.
 
 ## Test
 
-The integration tests need a PostgreSQL that the role can drop and recreate the `public` schema in. On a laptop they are skipped when none is reachable; with `TELLEX_TEST_REQUIRE_DB=1` (as in CI) a missing database fails the run instead.
+The integration tests need a PostgreSQL that the role can drop and recreate the `public` schema in. On a laptop they are skipped when none is reachable; with `DINEX_TEST_REQUIRE_DB=1` (as in CI) a missing database fails the run instead.
 
 ```
-export TELLEX_TEST_DB_URL=jdbc:postgresql://localhost:55432/tellex_test   # default
-export TELLEX_TEST_DB_USER=tellex TELLEX_TEST_DB_PASSWORD=tellex
+export DINEX_TEST_DB_URL=jdbc:postgresql://localhost:55432/tellex_test   # default
+export DINEX_TEST_DB_USER=tellex DINEX_TEST_DB_PASSWORD=tellex
 ./gradlew :cloud:test
 ```
 
