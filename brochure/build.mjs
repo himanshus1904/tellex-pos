@@ -32,7 +32,8 @@ const flowMedia = (flow) => `<div class="media flow">${flow.map(([t, d], i) => `
 function media(f) {
   if (f.layout === 'flow') return flowMedia(f.flow)
   if (f.layout === 'phone') {
-    const phones = (f.phones ?? []).map((n) => phoneFrame(n)).join('')
+    const small = (f.phones ?? []).length > 2 ? 'sm' : ''
+    const phones = (f.phones ?? []).map((n) => phoneFrame(n, small)).join('')
     const wide = (f.shots ?? []).map((n) => browserFrame(n, 'beside')).join('')
     return `<div class="media phones ${wide ? 'withwide' : ''}">${wide}<div class="phonerow">${phones}</div></div>`
   }

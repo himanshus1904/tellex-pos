@@ -45,6 +45,9 @@ figure { margin: 0; }
 .phone .screen { border-radius: 42px; overflow: hidden; background: #fff; }
 .phone img { display: block; width: 100%; height: auto; }
 .phonerow { display: flex; gap: 56px; align-items: center; justify-content: center; }
+.phone.sm { width: 300px; border-radius: 46px; padding: 12px; }
+.phone.sm .screen { border-radius: 36px; }
+.phonerow:has(.sm) { gap: 30px; }
 .media.phones.withwide { gap: 0; }
 .media.phones .beside { width: 760px; position: absolute; left: 0; top: 80px; }
 .media.phones.withwide .phonerow { position: absolute; right: 10px; top: 20px; }
