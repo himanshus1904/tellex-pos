@@ -4,6 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -70,6 +73,7 @@ fun DineXApp(vm: RootViewModel = hiltViewModel()) {
     val user by vm.session.user.collectAsState()
     val online by vm.online.collectAsState()
     val ent by vm.entitlement.collectAsState()
+    val waiting by vm.onlineWaiting.collectAsState()
     val theme by vm.theme.collectAsState()
     val snack = remember { SnackbarHostState() }
     val errorFlag = remember { BooleanArray(1) }
@@ -106,13 +110,18 @@ fun DineXApp(vm: RootViewModel = hiltViewModel()) {
                     StartState.Register -> RegisterScreen(onLang = vm::setLang)
                     is StartState.Other -> OtherKindScreen(s.kind)
                     StartState.Counter, StartState.Waiter -> Column(Modifier.fillMaxSize()) {
+                        val notice = ent?.usable == false || (user?.offline == true && online)
+                        val alert = user == null && s == StartState.Counter && waiting.waiting > 0
                         Notices(ent, user?.offline == true && online, onSignInAgain = vm::signInAgain)
-                        if (user == null && s == StartState.Counter) OnlineAlert(vm, onOpen = null)
-                        Box(Modifier.weight(1f)) {
-                            when {
-                                user == null -> LoginScreen(onLang = vm::setLang)
-                                s == StartState.Counter -> CounterNav(rememberNavController(), vm)
-                                else -> WaiterApp(onLang = vm::setLang)
+                        // A banner draws under the status bar; what comes after it must not leave that gap again.
+                        Column(Modifier.weight(1f).belowBanner(notice)) {
+                            if (user == null && s == StartState.Counter) OnlineAlert(vm, onOpen = null)
+                            Box(Modifier.weight(1f).belowBanner(alert)) {
+                                when {
+                                    user == null -> LoginScreen(onLang = vm::setLang)
+                                    s == StartState.Counter -> CounterNav(rememberNavController(), vm)
+                                    else -> WaiterApp(onLang = vm::setLang)
+                                }
                             }
                         }
                     }
@@ -123,6 +132,9 @@ fun DineXApp(vm: RootViewModel = hiltViewModel()) {
       }
     }
 }
+
+/** Content under a banner that already drew behind the status bar: the bar's height is used up, so screens must not pad for it again. */
+@Composable private fun Modifier.belowBanner(bannerShown: Boolean): Modifier = if (bannerShown) consumeWindowInsets(WindowInsets.statusBars) else this
 
 /** Banners above every screen: billing paused by DineX, or signed in offline while the internet is back. */
 @Composable
@@ -154,7 +166,7 @@ private fun OnlineAlert(vm: RootViewModel, onOpen: (() -> Unit)?) {
     val ringing by vm.onlineRinging.collectAsState()
     if (w.waiting == 0) return
     val text = if (w.waiting == 1) L("New online order waiting!", "नया ऑनलाइन ऑर्डर आया है!") else L("${w.waiting} online orders waiting!", "${w.waiting} ऑनलाइन ऑर्डर इंतज़ार में!")
-    Row(Modifier.fillMaxWidth().background(TxColors.Danger).padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().background(TxColors.Danger).statusBarsPadding().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(tr(text) + if (onOpen == null) " " + tr(L("Sign in to answer.", "जवाब देने के लिए साइन इन करें।")) else "",
             color = Color.White, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
         if (ringing) TextButton(vm::muteOnline) { Text(tr(L("Mute", "आवाज़ बंद")), color = Color.White) }
@@ -165,9 +177,11 @@ private fun OnlineAlert(vm: RootViewModel, onOpen: (() -> Unit)?) {
 @Composable
 private fun CounterNav(nav: NavHostController, vm: RootViewModel) {
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
+    val waiting by vm.onlineWaiting.collectAsState()
+    val alert = route != Routes.ONLINE && waiting.waiting > 0
     Column(Modifier.fillMaxSize()) {
         if (route != Routes.ONLINE) OnlineAlert(vm) { nav.navigate(Routes.ONLINE) { launchSingleTop = true } }
-        Box(Modifier.weight(1f)) { CounterRoutes(nav) }
+        Box(Modifier.weight(1f).belowBanner(alert)) { CounterRoutes(nav) }
     }
 }
 
